@@ -39,6 +39,12 @@ async function Dashboard() {
           <span className="text-sm text-zinc-600">صرف المكافآت وإعداد البرنامج</span>
         </Link>
         {auth.active.role === "owner" && (
+          <Link href="/dashboard/team" className="card">
+            <span className="font-semibold">الفريق والفروع</span>
+            <span className="text-sm text-zinc-600">إضافة الكاشير ومدير الفرع، وإضافة الفروع</span>
+          </Link>
+        )}
+        {auth.active.role === "owner" && (
           <Link href="/dashboard/screens" className="card">
             <span className="font-semibold">الشاشات</span>
             <span className="text-sm text-zinc-600">شاشة المطبخ وشاشة الصالة</span>
