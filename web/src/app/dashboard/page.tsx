@@ -47,7 +47,7 @@ async function Dashboard() {
         {auth.active.role === "owner" && (
           <Link href="/dashboard/screens" className="card">
             <span className="font-semibold">الشاشات</span>
-            <span className="text-sm text-zinc-600">شاشة المطبخ وشاشة الصالة</span>
+            <span className="text-sm text-zinc-600">شاشة المطبخ وشاشة الصالة وشاشة الكاشير</span>
           </Link>
         )}
         {auth.active.role === "owner" && (

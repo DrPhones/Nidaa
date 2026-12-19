@@ -151,9 +151,14 @@ async function MenuEditor() {
           <h1 className="text-2xl font-bold">المنيو</h1>
           <p className="text-sm text-zinc-600">{auth.active.establishmentName}</p>
         </div>
-        <Link href={`/m/${auth.active.establishmentSlug}`} className="btn-link" target="_blank">
-          معاينة المنيو
-        </Link>
+        <div className="flex flex-wrap gap-4">
+          <Link href="/dashboard/menu/qr" className="btn-link">
+            باركود للطباعة
+          </Link>
+          <Link href={`/m/${auth.active.establishmentSlug}`} className="btn-link" target="_blank">
+            معاينة المنيو
+          </Link>
+        </div>
       </header>
 
       <details className="rounded-xl border border-zinc-200 bg-white p-4" open={sections.length === 0}>
