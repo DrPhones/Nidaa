@@ -6,7 +6,9 @@ import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { ALLERGEN_LABELS, ALLERGENS, getMenu, type MenuItem, type MenuSection } from "@/server/menu";
 import {
+  addOptionAction,
   createItemAction,
+  deleteOptionAction,
   createSectionAction,
   deleteItemAction,
   deleteSectionAction,
@@ -128,6 +130,51 @@ function ItemRow({ item, sections }: { item: MenuItem; sections: MenuSection[] }
           <button className="btn-danger">حذف</button>
         </ActionForm>
       </div>
+      {item.options.length > 0 && (
+        <ul className="flex flex-wrap gap-2 text-sm">
+          {item.options.map((o) => (
+            <li key={o.id} className="flex items-center gap-1 rounded-full border border-zinc-200 py-0.5 pe-1 ps-3">
+              <span>
+                {o.kind === "size" ? "حجم" : "إضافة"}: {o.nameAr} ·{" "}
+                <span dir="ltr">
+                  {o.kind === "addon" ? "+" : ""}
+                  {o.price}
+                </span>{" "}
+                ر.س
+              </span>
+              <ActionForm action={deleteOptionAction} className="flex">
+                <input type="hidden" name="optionId" value={o.id} />
+                <button className="rounded-full px-2 text-red-700" aria-label={`حذف ${o.nameAr}`}>
+                  ×
+                </button>
+              </ActionForm>
+            </li>
+          ))}
+        </ul>
+      )}
+      <details>
+        <summary className="btn-link cursor-pointer">أحجام وإضافات</summary>
+        <ActionForm action={addOptionAction} className="mt-2 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="itemId" value={item.id} />
+          <select name="kind" className="input w-28" aria-label="النوع">
+            <option value="size">حجم</option>
+            <option value="addon">إضافة</option>
+          </select>
+          <input name="nameAr" required maxLength={60} placeholder="مثل: كبير" className="input w-36" aria-label="الاسم بالعربي" />
+          <input name="nameEn" dir="ltr" maxLength={60} placeholder="Large (optional)" className="input w-36" aria-label="الاسم بالإنجليزي" />
+          <input
+            name="price"
+            required
+            inputMode="decimal"
+            dir="ltr"
+            placeholder="0.00"
+            className="input w-24"
+            aria-label="السعر: للحجم سعره كاملاً، وللإضافة المبلغ الزائد"
+          />
+          <button className="btn-secondary">إضافة</button>
+        </ActionForm>
+        <p className="mt-1 text-xs text-zinc-500">الحجم: سعره كاملاً. الإضافة: المبلغ الزائد على سعر الصنف.</p>
+      </details>
       <details>
         <summary className="btn-link cursor-pointer">تعديل</summary>
         <ActionForm action={updateItemAction} className="mt-3 flex flex-col gap-3">

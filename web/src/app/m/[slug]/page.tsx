@@ -61,6 +61,30 @@ async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
                   <span className="shrink-0 font-bold text-brand">{formatPrice(item.price)} ر.س</span>
                 </div>
                 {item.descriptionAr && <p className="text-sm text-zinc-700">{item.descriptionAr}</p>}
+                {item.options.some((o) => o.kind === "size") && (
+                  <ul className="flex flex-wrap gap-2 text-sm" aria-label="الأحجام">
+                    {item.options
+                      .filter((o) => o.kind === "size")
+                      .map((o) => (
+                        <li key={o.id} className="rounded-full bg-zinc-100 px-3 py-0.5">
+                          {o.nameAr} <span className="font-semibold">{formatPrice(o.price)} ر.س</span>
+                        </li>
+                      ))}
+                  </ul>
+                )}
+                {item.options.some((o) => o.kind === "addon") && (
+                  <p className="text-sm text-zinc-700">
+                    إضافات:{" "}
+                    {item.options
+                      .filter((o) => o.kind === "addon")
+                      .map((o, i) => (
+                        <span key={o.id}>
+                          {i > 0 && "، "}
+                          {o.nameAr} <span dir="ltr">+{formatPrice(o.price)}</span> ر.س
+                        </span>
+                      ))}
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-500">
                   {item.calories !== null && <span>{item.calories} سعرة</span>}
                   {item.allergens.length > 0 && (

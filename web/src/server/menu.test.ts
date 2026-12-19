@@ -3,9 +3,12 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { withTenant } from "./db/tenant";
 import {
+  MAX_SIZES_PER_ITEM,
+  addOption,
   createItem,
   createSection,
   deleteItem,
+  deleteOption,
   deleteSection,
   getMenu,
   getPublicMenu,
@@ -129,6 +132,81 @@ describe("menu management", () => {
     await owner.query("update menu_items set sold_out_until = now() - interval '1 second' where id = $1", [created.id]);
     const menu = await getMenu(app, shopA.id);
     expect(menu.flatMap((s) => s.items).find((i) => i.id === created.id)?.soldOut).toBe(false);
+  });
+});
+
+describe("sizes and add-ons", () => {
+  const option = (itemId: string, kind: "size" | "addon", nameAr: string, price: string) => ({
+    itemId,
+    kind,
+    nameAr,
+    nameEn: null,
+    price,
+  });
+
+  it("adds sizes and add-ons, reads them back with the item (sizes first), and deletes them with the item", async () => {
+    const sectionId = await createSection(app, shopA.id, { nameAr: "مشروبات", nameEn: null });
+    const latte = await createItem(app, shopA.id, item(sectionId, { nameAr: "لاتيه", price: "14" }));
+    if (!latte.ok) throw new Error("setup");
+    expect((await addOption(app, shopA.id, option(latte.id, "addon", "شوت إضافي", "3"))).ok).toBe(true);
+    expect((await addOption(app, shopA.id, option(latte.id, "size", "صغير", "14"))).ok).toBe(true);
+    expect((await addOption(app, shopA.id, option(latte.id, "size", "كبير", "18.50"))).ok).toBe(true);
+    expect(await addOption(app, shopA.id, option(latte.id, "size", "كبير", "19"))).toEqual({ ok: false, reason: "duplicate" });
+
+    const read = (await getMenu(app, shopA.id)).flatMap((s) => s.items).find((i) => i.id === latte.id);
+    expect(read?.options.map((o) => [o.kind, o.nameAr, o.price])).toEqual([
+      ["size", "صغير", "14.00"],
+      ["size", "كبير", "18.50"],
+      ["addon", "شوت إضافي", "3.00"],
+    ]);
+
+    const extra = read?.options.find((o) => o.kind === "addon");
+    expect(await deleteOption(app, shopB.id, extra!.id)).toBe(false); // another establishment
+    expect(await deleteOption(app, shopA.id, extra!.id)).toBe(true);
+
+    await deleteItem(app, shopA.id, latte.id);
+    await owner.query("select set_config('app.establishment_id', $1, false)", [shopA.id]);
+    const left = await owner.query("select 1 from menu_item_options where item_id = $1", [latte.id]);
+    expect(left.rowCount).toBe(0);
+  });
+
+  it("refuses another establishment's item and holds the per-item limit under concurrent adds", async () => {
+    const sectionB = await createSection(app, shopB.id, { nameAr: "قسم ب", nameEn: null });
+    const itemB = await createItem(app, shopB.id, item(sectionB));
+    if (!itemB.ok) throw new Error("setup");
+    expect(await addOption(app, shopA.id, option(itemB.id, "size", "كبير", "5"))).toEqual({ ok: false, reason: "not_found" });
+
+    const results = await Promise.all(
+      Array.from({ length: MAX_SIZES_PER_ITEM + 4 }, (_, i) => addOption(app, shopB.id, option(itemB.id, "size", `حجم ${i}`, "10"))),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(MAX_SIZES_PER_ITEM);
+    expect(results.filter((r) => !r.ok).every((r) => !r.ok && r.reason === "too_many")).toBe(true);
+  });
+
+  it("the public menu shows options of published items only", async () => {
+    const sectionId = await createSection(app, shopA.id, { nameAr: "عصيرات", nameEn: null });
+    const live = await createItem(app, shopA.id, item(sectionId, { nameAr: "برتقال" }));
+    const draft = await createItem(app, shopA.id, item(sectionId, { nameAr: "مانجو" }));
+    if (!live.ok || !draft.ok) throw new Error("setup");
+    await addOption(app, shopA.id, option(live.id, "size", "كبير", "12"));
+    await addOption(app, shopA.id, option(draft.id, "size", "كبير", "12"));
+    await setItemPublished(app, shopA.id, live.id, true);
+
+    const menu = await getPublicMenu(app, shopA.slug);
+    const shown = menu?.sections.flatMap((s) => s.items).find((i) => i.id === live.id);
+    expect(shown?.options.map((o) => o.nameAr)).toEqual(["كبير"]);
+
+    const client = await app.connect();
+    try {
+      await client.query("begin");
+      await client.query("select set_config('app.public_slug', $1, true)", [shopA.slug]);
+      const hidden = await client.query("select 1 from menu_item_options where item_id = $1", [draft.id]);
+      const write = await client.query("delete from menu_item_options").then((r) => r.rowCount);
+      await client.query("rollback");
+      expect([hidden.rowCount, write]).toEqual([0, 0]);
+    } finally {
+      client.release();
+    }
   });
 });
 

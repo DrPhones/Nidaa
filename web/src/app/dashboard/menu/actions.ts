@@ -17,11 +17,16 @@ import {
   type MenuImage,
 } from "@/server/menu-import";
 import {
+  MAX_ADDONS_PER_ITEM,
+  MAX_SIZES_PER_ITEM,
+  addOption,
   createItem,
   createSection,
   deleteItem,
+  deleteOption,
   deleteSection,
   itemInputSchema,
+  optionInputSchema,
   sectionInputSchema,
   setItemPublished,
   setItemSoldOut,
@@ -110,6 +115,34 @@ export async function deleteItemAction(_: ActionState, formData: FormData): Prom
   const ok = await deleteItem(getPool(), auth.active.establishmentId, id.data);
   refresh();
   return ok ? { ok: true } : { message: "الصنف غير موجود" };
+}
+
+export async function addOptionAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const input = optionInputSchema.safeParse({
+    itemId: formData.get("itemId"),
+    kind: formData.get("kind"),
+    nameAr: formData.get("nameAr"),
+    nameEn: formData.get("nameEn") ?? "",
+    price: formData.get("price"),
+  });
+  if (!input.success) return { message: firstError(input.error) };
+  const result = await addOption(getPool(), auth.active.establishmentId, input.data);
+  refresh();
+  if (result.ok) return { ok: true, message: "أُضيف" };
+  if (result.reason === "too_many") {
+    return { message: `الحد ${MAX_SIZES_PER_ITEM} أحجام و${MAX_ADDONS_PER_ITEM} إضافة لكل صنف.` };
+  }
+  return { message: result.reason === "duplicate" ? "هذا الاسم موجود لهذا الصنف" : "الصنف غير موجود" };
+}
+
+export async function deleteOptionAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const id = idSchema.safeParse(formData.get("optionId"));
+  if (!id.success) return { message: "خيار غير معروف" };
+  const ok = await deleteOption(getPool(), auth.active.establishmentId, id.data);
+  refresh();
+  return ok ? { ok: true } : { message: "الخيار غير موجود" };
 }
 
 export async function togglePublishedAction(_: ActionState, formData: FormData): Promise<ActionState> {

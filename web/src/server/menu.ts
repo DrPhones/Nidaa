@@ -69,6 +69,21 @@ export const itemInputSchema = z.object({
 });
 export type ItemInput = z.infer<typeof itemInputSchema>;
 
+/** A size (full price in that size) or an add-on (extra on top). Shown on the menu only. */
+export type MenuOption = { id: string; kind: OptionKind; nameAr: string; nameEn: string | null; price: string };
+export type OptionKind = "size" | "addon";
+export const MAX_SIZES_PER_ITEM = 8;
+export const MAX_ADDONS_PER_ITEM = 20;
+
+export const optionInputSchema = z.object({
+  itemId: z.uuid(),
+  kind: z.enum(["size", "addon"]),
+  nameAr: z.string().trim().min(1, "اكتب اسم الخيار").max(60),
+  nameEn: optionalText(60),
+  price: priceSchema,
+});
+export type OptionInput = z.infer<typeof optionInputSchema>;
+
 export type MenuItem = {
   id: string;
   sectionId: string;
@@ -82,6 +97,7 @@ export type MenuItem = {
   status: "draft" | "published";
   priceNeedsReview: boolean;
   soldOut: boolean;
+  options: MenuOption[];
 };
 
 export type MenuSection = { id: string; nameAr: string; nameEn: string | null; items: MenuItem[] };
@@ -118,19 +134,29 @@ function toItem(r: ItemRow): MenuItem {
     status: r.status,
     priceNeedsReview: r.price_needs_review,
     soldOut: r.sold_out,
+    options: [],
   };
 }
 
-/** Two queries, no N+1: sections, then all their items, grouped in memory. */
+/** Three queries, no N+1: sections, their items, and the items' options, grouped in memory. */
 async function readMenu(client: import("pg").PoolClient): Promise<MenuSection[]> {
   const sections = await client.query<{ id: string; name_ar: string; name_en: string | null }>(
     "select id, name_ar, name_en from menu_sections order by position, created_at",
   );
   const items = await client.query<ItemRow>(`select ${ITEM_COLUMNS} from menu_items order by position, created_at`);
+  const options = await client.query<{ id: string; item_id: string; kind: OptionKind; name_ar: string; name_en: string | null; price: string }>(
+    "select id, item_id, kind, name_ar, name_en, price from menu_item_options order by kind desc, position, created_at",
+  );
+  const byItem = new Map<string, MenuOption[]>();
+  for (const o of options.rows) {
+    const list = byItem.get(o.item_id) ?? [];
+    list.push({ id: o.id, kind: o.kind, nameAr: o.name_ar, nameEn: o.name_en, price: o.price });
+    byItem.set(o.item_id, list);
+  }
   const bySection = new Map<string, MenuItem[]>();
   for (const row of items.rows) {
     const list = bySection.get(row.section_id) ?? [];
-    list.push(toItem(row));
+    list.push({ ...toItem(row), options: byItem.get(row.id) ?? [] });
     bySection.set(row.section_id, list);
   }
   return sections.rows.map((s) => ({ id: s.id, nameAr: s.name_ar, nameEn: s.name_en, items: bySection.get(s.id) ?? [] }));
@@ -312,6 +338,39 @@ export async function setItemSoldOut(
        where id = $1`,
       [itemId, soldOut],
     );
+    return res.rowCount === 1;
+  });
+}
+
+export type AddOptionResult = { ok: true; id: string } | { ok: false; reason: "not_found" | "too_many" | "duplicate" };
+
+/** Adds a size or an add-on to an item. The item row is locked so the per-item limit holds under concurrent adds. */
+export async function addOption(pool: Pool, establishmentId: string, input: OptionInput): Promise<AddOptionResult> {
+  try {
+    return await withDbContext(pool, { establishmentId }, async (client): Promise<AddOptionResult> => {
+      const item = await client.query("select id from menu_items where id = $1 for update", [input.itemId]);
+      if (item.rowCount !== 1) return { ok: false, reason: "not_found" };
+      const { rows } = await client.query<{ n: number; next: number }>(
+        "select count(*)::int as n, coalesce(max(position) + 1, 0)::int as next from menu_item_options where item_id = $1 and kind = $2",
+        [input.itemId, input.kind],
+      );
+      if (rows[0].n >= (input.kind === "size" ? MAX_SIZES_PER_ITEM : MAX_ADDONS_PER_ITEM)) return { ok: false, reason: "too_many" };
+      const inserted = await client.query<{ id: string }>(
+        `insert into menu_item_options (establishment_id, item_id, kind, name_ar, name_en, price, position)
+         values ($1, $2, $3, $4, $5, $6::numeric, $7) returning id`,
+        [establishmentId, input.itemId, input.kind, input.nameAr, input.nameEn, input.price, rows[0].next],
+      );
+      return { ok: true, id: inserted.rows[0].id };
+    });
+  } catch (error) {
+    if (isPgError(error, "23505")) return { ok: false, reason: "duplicate" };
+    throw error;
+  }
+}
+
+export async function deleteOption(pool: Pool, establishmentId: string, optionId: string): Promise<boolean> {
+  return withDbContext(pool, { establishmentId }, async (client) => {
+    const res = await client.query("delete from menu_item_options where id = $1", [optionId]);
     return res.rowCount === 1;
   });
 }
