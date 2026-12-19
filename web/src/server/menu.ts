@@ -1,0 +1,317 @@
+import type { Pool } from "pg";
+import { z } from "zod";
+import { isPgError, withDbContext } from "./db/tenant";
+
+export const ALLERGENS = [
+  "gluten",
+  "dairy",
+  "eggs",
+  "nuts",
+  "peanuts",
+  "sesame",
+  "soy",
+  "fish",
+  "shellfish",
+  "mustard",
+] as const;
+export type Allergen = (typeof ALLERGENS)[number];
+
+export const ALLERGEN_LABELS: Record<Allergen, string> = {
+  gluten: "قمح (غلوتين)",
+  dairy: "حليب",
+  eggs: "بيض",
+  nuts: "مكسرات",
+  peanuts: "فول سوداني",
+  sesame: "سمسم",
+  soy: "صويا",
+  fish: "سمك",
+  shellfish: "قشريات",
+  mustard: "خردل",
+};
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
+    .optional()
+    .transform((v) => v ?? null);
+
+/**
+ * Prices are SAR with at most two decimals, sent to PostgreSQL as text so they
+ * are never rounded through a float. More decimals are rejected, not rounded.
+ */
+export const priceSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{1,8}(\.\d{1,2})?$/, "السعر رقم موجب بحد أقصى منزلتين عشريتين");
+
+export const sectionInputSchema = z.object({
+  nameAr: z.string().trim().min(1, "اكتب اسم القسم").max(80),
+  nameEn: optionalText(80),
+});
+export type SectionInput = z.infer<typeof sectionInputSchema>;
+
+export const itemInputSchema = z.object({
+  sectionId: z.uuid(),
+  nameAr: z.string().trim().min(1, "اكتب اسم الصنف").max(120),
+  nameEn: optionalText(120),
+  descriptionAr: optionalText(500),
+  descriptionEn: optionalText(500),
+  price: priceSchema,
+  calories: z
+    .union([z.literal(""), z.coerce.number().int().min(0).max(10000)])
+    .optional()
+    .transform((v) => (v === "" || v === undefined ? null : v)),
+  allergens: z.array(z.enum(ALLERGENS)).max(ALLERGENS.length).default([]),
+});
+export type ItemInput = z.infer<typeof itemInputSchema>;
+
+export type MenuItem = {
+  id: string;
+  sectionId: string;
+  nameAr: string;
+  nameEn: string | null;
+  descriptionAr: string | null;
+  descriptionEn: string | null;
+  price: string;
+  calories: number | null;
+  allergens: Allergen[];
+  status: "draft" | "published";
+  priceNeedsReview: boolean;
+  soldOut: boolean;
+};
+
+export type MenuSection = { id: string; nameAr: string; nameEn: string | null; items: MenuItem[] };
+
+type ItemRow = {
+  id: string;
+  section_id: string;
+  name_ar: string;
+  name_en: string | null;
+  description_ar: string | null;
+  description_en: string | null;
+  price: string;
+  calories: number | null;
+  allergens: Allergen[];
+  status: "draft" | "published";
+  price_needs_review: boolean;
+  sold_out: boolean;
+};
+
+const ITEM_COLUMNS = `id, section_id, name_ar, name_en, description_ar, description_en, price, calories,
+  allergens, status, price_needs_review, coalesce(sold_out_until > now(), false) as sold_out`;
+
+function toItem(r: ItemRow): MenuItem {
+  return {
+    id: r.id,
+    sectionId: r.section_id,
+    nameAr: r.name_ar,
+    nameEn: r.name_en,
+    descriptionAr: r.description_ar,
+    descriptionEn: r.description_en,
+    price: r.price,
+    calories: r.calories,
+    allergens: r.allergens,
+    status: r.status,
+    priceNeedsReview: r.price_needs_review,
+    soldOut: r.sold_out,
+  };
+}
+
+/** Two queries, no N+1: sections, then all their items, grouped in memory. */
+async function readMenu(client: import("pg").PoolClient): Promise<MenuSection[]> {
+  const sections = await client.query<{ id: string; name_ar: string; name_en: string | null }>(
+    "select id, name_ar, name_en from menu_sections order by position, created_at",
+  );
+  const items = await client.query<ItemRow>(`select ${ITEM_COLUMNS} from menu_items order by position, created_at`);
+  const bySection = new Map<string, MenuItem[]>();
+  for (const row of items.rows) {
+    const list = bySection.get(row.section_id) ?? [];
+    list.push(toItem(row));
+    bySection.set(row.section_id, list);
+  }
+  return sections.rows.map((s) => ({ id: s.id, nameAr: s.name_ar, nameEn: s.name_en, items: bySection.get(s.id) ?? [] }));
+}
+
+/** The owner's full menu, drafts included. */
+export function getMenu(pool: Pool, establishmentId: string): Promise<MenuSection[]> {
+  return withDbContext(pool, { establishmentId }, readMenu);
+}
+
+export type PublicMenu = { name: string; sections: MenuSection[] };
+
+/**
+ * The menu a customer sees. Runs with only the public slug set, so row level
+ * security returns published items of that one establishment and nothing else.
+ */
+export async function getPublicMenu(pool: Pool, slug: string): Promise<PublicMenu | null> {
+  if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug)) return null;
+  return withDbContext(pool, { publicSlug: slug }, async (client) => {
+    const { rows } = await client.query<{ name: string }>("select name from establishments where slug = $1", [slug]);
+    if (!rows[0]) return null;
+    const sections = (await readMenu(client)).filter((s) => s.items.length > 0);
+    return { name: rows[0].name, sections };
+  });
+}
+
+export async function createSection(pool: Pool, establishmentId: string, input: SectionInput): Promise<string> {
+  return withDbContext(pool, { establishmentId }, async (client) => {
+    const { rows } = await client.query<{ id: string }>(
+      `insert into menu_sections (establishment_id, name_ar, name_en, position)
+       values ($1, $2, $3, (select coalesce(max(position) + 1, 0) from menu_sections))
+       returning id`,
+      [establishmentId, input.nameAr, input.nameEn],
+    );
+    return rows[0].id;
+  });
+}
+
+export async function updateSection(
+  pool: Pool,
+  establishmentId: string,
+  sectionId: string,
+  input: SectionInput,
+): Promise<boolean> {
+  return withDbContext(pool, { establishmentId }, async (client) => {
+    const res = await client.query("update menu_sections set name_ar = $2, name_en = $3 where id = $1", [
+      sectionId,
+      input.nameAr,
+      input.nameEn,
+    ]);
+    return res.rowCount === 1;
+  });
+}
+
+export type DeleteSectionResult = { ok: true } | { ok: false; reason: "not_found" | "has_items" };
+
+export async function deleteSection(pool: Pool, establishmentId: string, sectionId: string): Promise<DeleteSectionResult> {
+  try {
+    return await withDbContext(pool, { establishmentId }, async (client) => {
+      const res = await client.query("delete from menu_sections where id = $1", [sectionId]);
+      return res.rowCount === 1 ? ({ ok: true } as const) : ({ ok: false, reason: "not_found" } as const);
+    });
+  } catch (error) {
+    if (isPgError(error, "23503")) return { ok: false, reason: "has_items" };
+    throw error;
+  }
+}
+
+export type SaveItemResult = { ok: true; id: string } | { ok: false; reason: "not_found" | "section_not_found" };
+
+export async function createItem(pool: Pool, establishmentId: string, input: ItemInput): Promise<SaveItemResult> {
+  try {
+    return await withDbContext(pool, { establishmentId }, async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `insert into menu_items
+           (establishment_id, section_id, name_ar, name_en, description_ar, description_en, price, calories, allergens, position)
+         values ($1, $2, $3, $4, $5, $6, $7::numeric, $8, $9,
+                 (select coalesce(max(position) + 1, 0) from menu_items where section_id = $2))
+         returning id`,
+        [
+          establishmentId,
+          input.sectionId,
+          input.nameAr,
+          input.nameEn,
+          input.descriptionAr,
+          input.descriptionEn,
+          input.price,
+          input.calories,
+          input.allergens,
+        ],
+      );
+      return { ok: true, id: rows[0].id } as const;
+    });
+  } catch (error) {
+    // Composite FK: the section must belong to this establishment.
+    if (isPgError(error, "23503")) return { ok: false, reason: "section_not_found" };
+    throw error;
+  }
+}
+
+export async function updateItem(
+  pool: Pool,
+  establishmentId: string,
+  itemId: string,
+  input: ItemInput,
+): Promise<SaveItemResult> {
+  try {
+    return await withDbContext(pool, { establishmentId }, async (client) => {
+      // Saving the form is the owner confirming the price, so the review flag clears.
+      const res = await client.query(
+        `update menu_items set section_id = $2, name_ar = $3, name_en = $4, description_ar = $5,
+           description_en = $6, price = $7::numeric, calories = $8, allergens = $9, price_needs_review = false
+         where id = $1`,
+        [
+          itemId,
+          input.sectionId,
+          input.nameAr,
+          input.nameEn,
+          input.descriptionAr,
+          input.descriptionEn,
+          input.price,
+          input.calories,
+          input.allergens,
+        ],
+      );
+      return res.rowCount === 1 ? ({ ok: true, id: itemId } as const) : ({ ok: false, reason: "not_found" } as const);
+    });
+  } catch (error) {
+    if (isPgError(error, "23503")) return { ok: false, reason: "section_not_found" };
+    throw error;
+  }
+}
+
+export async function deleteItem(pool: Pool, establishmentId: string, itemId: string): Promise<boolean> {
+  return withDbContext(pool, { establishmentId }, async (client) => {
+    const res = await client.query("delete from menu_items where id = $1", [itemId]);
+    return res.rowCount === 1;
+  });
+}
+
+export type PublishResult = { ok: true } | { ok: false; reason: "not_found" | "price_needs_review" };
+
+export async function setItemPublished(
+  pool: Pool,
+  establishmentId: string,
+  itemId: string,
+  published: boolean,
+): Promise<PublishResult> {
+  try {
+    return await withDbContext(pool, { establishmentId }, async (client) => {
+      const res = await client.query("update menu_items set status = $2 where id = $1", [
+        itemId,
+        published ? "published" : "draft",
+      ]);
+      return res.rowCount === 1 ? ({ ok: true } as const) : ({ ok: false, reason: "not_found" } as const);
+    });
+  } catch (error) {
+    if (isPgError(error, "23514")) return { ok: false, reason: "price_needs_review" };
+    throw error;
+  }
+}
+
+/**
+ * Marks an item sold out until the start of the next business day (04:00
+ * Riyadh time), so it comes back on its own; or clears it.
+ */
+export async function setItemSoldOut(
+  pool: Pool,
+  establishmentId: string,
+  itemId: string,
+  soldOut: boolean,
+): Promise<boolean> {
+  return withDbContext(pool, { establishmentId }, async (client) => {
+    const res = await client.query(
+      `update menu_items set sold_out_until = case when $2::boolean then
+         (date_trunc('day', (now() at time zone 'Asia/Riyadh') - interval '4 hours')
+           + interval '1 day' + interval '4 hours') at time zone 'Asia/Riyadh'
+         else null end
+       where id = $1`,
+      [itemId, soldOut],
+    );
+    return res.rowCount === 1;
+  });
+}

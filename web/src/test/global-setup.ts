@@ -11,8 +11,10 @@ declare module "vitest" {
 }
 
 // Creates a throwaway database owned by a non-superuser owner role, migrates it
-// as that owner, and hands the tests one URL per role. Passwords are random per
-// run and never written to disk.
+// as that owner, and hands the tests one URL per role. Tests use their own login
+// roles (nidaa_test_owner, and nidaa_test_app which inherits nidaa_app's grants)
+// so a test run never touches the passwords of the real nidaa_owner/nidaa_app.
+// Passwords are random per run and never written to disk.
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const adminUrl = process.env.TEST_ADMIN_DATABASE_URL;
   if (!adminUrl) {
@@ -25,12 +27,15 @@ export default async function setup(project: TestProject): Promise<() => Promise
 
   const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
-  await ensureRole(admin, "nidaa_owner", ownerPassword, "nosuperuser nobypassrls nocreaterole");
-  await ensureRole(admin, "nidaa_app", appPassword, "nosuperuser nobypassrls nocreatedb nocreaterole noinherit");
-  await admin.query(`create database ${databaseName} owner nidaa_owner`);
+  const { rowCount } = await admin.query("select 1 from pg_roles where rolname = 'nidaa_app'");
+  if (rowCount === 0) await admin.query("create role nidaa_app nologin nosuperuser nobypassrls");
+  await ensureRole(admin, "nidaa_test_owner", ownerPassword, "nosuperuser nobypassrls nocreaterole");
+  await ensureRole(admin, "nidaa_test_app", appPassword, "nosuperuser nobypassrls nocreatedb nocreaterole inherit");
+  await admin.query("grant nidaa_app to nidaa_test_app");
+  await admin.query(`create database ${databaseName} owner nidaa_test_owner`);
 
-  const ownerDatabaseUrl = withCredentials(adminUrl, "nidaa_owner", ownerPassword, databaseName);
-  const appDatabaseUrl = withCredentials(adminUrl, "nidaa_app", appPassword, databaseName);
+  const ownerDatabaseUrl = withCredentials(adminUrl, "nidaa_test_owner", ownerPassword, databaseName);
+  const appDatabaseUrl = withCredentials(adminUrl, "nidaa_test_app", appPassword, databaseName);
 
   const owner = new Client({ connectionString: ownerDatabaseUrl });
   await owner.connect();

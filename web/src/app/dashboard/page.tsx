@@ -46,7 +46,7 @@ async function Dashboard() {
 
       <section className="flex flex-col gap-2">
         <h2 className="font-semibold">الفروع</h2>
-        <ul className="divide-y rounded-xl border bg-white">
+        <ul className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white">
           {branches.map((b) => (
             <li key={b.id} className="p-3">
               {b.name}

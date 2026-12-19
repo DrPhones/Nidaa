@@ -1,0 +1,218 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
+import { ActionForm } from "@/components/action-form";
+import { requireOwner } from "@/server/dal";
+import { getPool } from "@/server/db/pool";
+import { ALLERGEN_LABELS, ALLERGENS, getMenu, type MenuItem, type MenuSection } from "@/server/menu";
+import {
+  createItemAction,
+  createSectionAction,
+  deleteItemAction,
+  deleteSectionAction,
+  togglePublishedAction,
+  toggleSoldOutAction,
+  updateItemAction,
+  updateSectionAction,
+} from "./actions";
+
+export const metadata: Metadata = { title: "المنيو | نداء" };
+
+function ItemFields({ sections, item, sectionId }: { sections: MenuSection[]; item?: MenuItem; sectionId: string }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <label className="flex flex-col gap-1 sm:col-span-2">
+        <span className="text-sm font-medium">القسم</span>
+        <select name="sectionId" defaultValue={item?.sectionId ?? sectionId} className="input">
+          {sections.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.nameAr}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">الاسم بالعربي</span>
+        <input name="nameAr" required maxLength={120} defaultValue={item?.nameAr} className="input" />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">الاسم بالإنجليزي (اختياري)</span>
+        <input name="nameEn" dir="ltr" maxLength={120} defaultValue={item?.nameEn ?? ""} className="input" />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">الوصف بالعربي</span>
+        <textarea name="descriptionAr" maxLength={500} rows={2} defaultValue={item?.descriptionAr ?? ""} className="input" />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">الوصف بالإنجليزي</span>
+        <textarea
+          name="descriptionEn"
+          dir="ltr"
+          maxLength={500}
+          rows={2}
+          defaultValue={item?.descriptionEn ?? ""}
+          className="input"
+        />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">السعر (ريال)</span>
+        <input
+          name="price"
+          required
+          inputMode="decimal"
+          dir="ltr"
+          pattern="\d{1,8}(\.\d{1,2})?"
+          defaultValue={item?.price}
+          className="input"
+          placeholder="25.50"
+        />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">السعرات الحرارية (اختياري)</span>
+        <input
+          name="calories"
+          inputMode="numeric"
+          dir="ltr"
+          pattern="\d{0,5}"
+          defaultValue={item?.calories ?? ""}
+          className="input"
+        />
+      </label>
+      <fieldset className="flex flex-wrap gap-x-4 gap-y-2 sm:col-span-2">
+        <legend className="mb-1 text-sm font-medium">مسببات الحساسية</legend>
+        {ALLERGENS.map((a) => (
+          <label key={a} className="flex items-center gap-1.5 text-sm">
+            <input type="checkbox" name="allergens" value={a} defaultChecked={item?.allergens.includes(a)} />
+            {ALLERGEN_LABELS[a]}
+          </label>
+        ))}
+      </fieldset>
+    </div>
+  );
+}
+
+function ItemRow({ item, sections }: { item: MenuItem; sections: MenuSection[] }) {
+  return (
+    <li className="flex flex-col gap-2 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col">
+          <span className="font-medium">{item.nameAr}</span>
+          <span className="text-sm text-zinc-600">{item.price} ر.س</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5 text-xs">
+          <span
+            className={`rounded-full px-2 py-0.5 ${item.status === "published" ? "bg-emerald-100 text-emerald-800" : "bg-zinc-100 text-zinc-700"}`}
+          >
+            {item.status === "published" ? "منشور" : "مسودة"}
+          </span>
+          {item.soldOut && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">نفد اليوم</span>}
+          {item.priceNeedsReview && (
+            <span className="rounded-full bg-red-100 px-2 py-0.5 text-red-800">السعر يحتاج مراجعة</span>
+          )}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <ActionForm action={togglePublishedAction} className="flex flex-col gap-1">
+          <input type="hidden" name="itemId" value={item.id} />
+          <input type="hidden" name="publish" value={item.status === "published" ? "0" : "1"} />
+          <button className="btn-secondary px-3 py-1.5 text-sm">{item.status === "published" ? "إخفاء" : "نشر"}</button>
+        </ActionForm>
+        <ActionForm action={toggleSoldOutAction} className="flex flex-col gap-1">
+          <input type="hidden" name="itemId" value={item.id} />
+          <input type="hidden" name="soldOut" value={item.soldOut ? "0" : "1"} />
+          <button className="btn-secondary px-3 py-1.5 text-sm">{item.soldOut ? "متوفر" : "نفد اليوم"}</button>
+        </ActionForm>
+        <ActionForm action={deleteItemAction} className="flex flex-col gap-1">
+          <input type="hidden" name="itemId" value={item.id} />
+          <button className="btn-danger">حذف</button>
+        </ActionForm>
+      </div>
+      <details>
+        <summary className="btn-link cursor-pointer">تعديل</summary>
+        <ActionForm action={updateItemAction} className="mt-3 flex flex-col gap-3">
+          <input type="hidden" name="itemId" value={item.id} />
+          <ItemFields sections={sections} item={item} sectionId={item.sectionId} />
+          <button className="btn-primary self-start">حفظ</button>
+        </ActionForm>
+      </details>
+    </li>
+  );
+}
+
+async function MenuEditor() {
+  const auth = await requireOwner();
+  const sections = await getMenu(getPool(), auth.active.establishmentId);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">المنيو</h1>
+          <p className="text-sm text-zinc-600">{auth.active.establishmentName}</p>
+        </div>
+        <Link href={`/m/${auth.active.establishmentSlug}`} className="btn-link" target="_blank">
+          معاينة المنيو
+        </Link>
+      </header>
+
+      {sections.map((section) => (
+        <section key={section.id} className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">{section.nameAr}</h2>
+            <ActionForm action={deleteSectionAction} className="flex flex-col gap-1">
+              <input type="hidden" name="sectionId" value={section.id} />
+              <button className="btn-danger">حذف القسم</button>
+            </ActionForm>
+          </div>
+          <details>
+            <summary className="btn-link cursor-pointer">تعديل اسم القسم</summary>
+            <ActionForm action={updateSectionAction} className="mt-2 flex flex-wrap items-end gap-2">
+              <input type="hidden" name="sectionId" value={section.id} />
+              <input name="nameAr" required maxLength={80} defaultValue={section.nameAr} className="input max-w-xs" />
+              <input name="nameEn" dir="ltr" maxLength={80} defaultValue={section.nameEn ?? ""} className="input max-w-xs" />
+              <button className="btn-secondary">حفظ</button>
+            </ActionForm>
+          </details>
+          {section.items.length > 0 ? (
+            <ul className="divide-y divide-zinc-200 rounded-lg border border-zinc-200">
+              {section.items.map((item) => (
+                <ItemRow key={item.id} item={item} sections={sections} />
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-zinc-500">لا أصناف بعد.</p>
+          )}
+          <details>
+            <summary className="btn-link cursor-pointer">+ إضافة صنف</summary>
+            <ActionForm action={createItemAction} className="mt-3 flex flex-col gap-3">
+              <ItemFields sections={sections} sectionId={section.id} />
+              <button className="btn-primary self-start">إضافة</button>
+            </ActionForm>
+          </details>
+        </section>
+      ))}
+
+      <section className="flex flex-col gap-2 rounded-xl border border-dashed border-zinc-300 p-4">
+        <h2 className="font-semibold">قسم جديد</h2>
+        <ActionForm action={createSectionAction} className="flex flex-wrap items-end gap-2">
+          <input name="nameAr" required maxLength={80} placeholder="مثل: الأطباق الرئيسية" className="input max-w-xs" />
+          <input name="nameEn" dir="ltr" maxLength={80} placeholder="Mains (optional)" className="input max-w-xs" />
+          <button className="btn-primary">إضافة القسم</button>
+        </ActionForm>
+      </section>
+    </div>
+  );
+}
+
+export default function MenuPage() {
+  return (
+    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 p-6">
+      <Link href="/dashboard" className="btn-link self-start">
+        → لوحة التحكم
+      </Link>
+      <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>
+        <MenuEditor />
+      </Suspense>
+    </main>
+  );
+}

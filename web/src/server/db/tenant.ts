@@ -13,7 +13,11 @@ export type DbContext = {
   establishmentId?: string;
   /** Lets the user read their own memberships and establishments. */
   userId?: string;
+  /** Anonymous visitors: exposes that establishment's published menu only. */
+  publicSlug?: string;
 };
+
+const slugSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{2,39}$/);
 
 /**
  * Runs `work` in one transaction with the given context. Row level security
@@ -31,13 +35,16 @@ export async function withDbContext<T>(
 ): Promise<T> {
   const establishmentId = context.establishmentId === undefined ? "" : idSchema.parse(context.establishmentId);
   const userId = context.userId === undefined ? "" : idSchema.parse(context.userId);
+  const publicSlug = context.publicSlug === undefined ? "" : slugSchema.parse(context.publicSlug);
   const client = await pool.connect();
   let brokenConnection: Error | undefined;
   try {
     await client.query("begin");
     await client.query(
-      "select set_config('app.establishment_id', $1, true), set_config('app.user_id', $2, true)",
-      [establishmentId, userId],
+      `select set_config('app.establishment_id', $1, true),
+              set_config('app.user_id', $2, true),
+              set_config('app.public_slug', $3, true)`,
+      [establishmentId, userId, publicSlug],
     );
     const result = await work(client);
     await client.query("commit");
