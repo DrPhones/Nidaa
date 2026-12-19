@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { appUrl, isCrossSite, readJson } = await import("./http");
+const { appUrl, clientIpFrom, isCrossSite, readJson } = await import("./http");
 
 function chunkedRequest(parts: string[]): Request {
   const encoder = new TextEncoder();
@@ -76,5 +76,24 @@ describe("appUrl", () => {
     vi.stubEnv("APP_URL", "");
     vi.stubEnv("NODE_ENV", "production");
     expect(() => appUrl()).toThrow(/APP_URL/);
+  });
+});
+
+describe("clientIpFrom", () => {
+  const headers = (h: Record<string, string>) => (name: string) => h[name] ?? null;
+  const spoofed = { "x-forwarded-for": "6.6.6.6, 10.0.0.1", "x-real-ip": "203.0.113.9" };
+
+  it("trusts no header without TRUST_PROXY", () => {
+    expect(clientIpFrom(headers(spoofed), {})).toBeNull();
+  });
+
+  it("behind Caddy reads X-Forwarded-For (Caddy overwrites it)", () => {
+    expect(clientIpFrom(headers(spoofed), { TRUST_PROXY: "1" })).toBe("6.6.6.6");
+  });
+
+  it("behind Railway reads only X-Real-IP, never a client-sent X-Forwarded-For", () => {
+    const env = { TRUST_PROXY: "1", CLIENT_IP_HEADER: "x-real-ip" };
+    expect(clientIpFrom(headers(spoofed), env)).toBe("203.0.113.9");
+    expect(clientIpFrom(headers({ "x-forwarded-for": "6.6.6.6" }), env)).toBeNull();
   });
 });

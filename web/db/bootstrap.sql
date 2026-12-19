@@ -31,3 +31,12 @@ where not exists (select from pg_roles where rolname = 'nidaa_worker')
 select 'create database nidaa owner nidaa_owner'
 where not exists (select from pg_database where datname = 'nidaa')
 \gexec
+
+-- Keep the role passwords equal to the configured ones on every run, so
+-- rotating a password is: change it in the environment, run this again.
+select format('alter role nidaa_owner password %L', :'owner_password')
+\gexec
+select format('alter role nidaa_app password %L', :'app_password')
+\gexec
+select format('alter role nidaa_worker password %L', :'worker_password')
+\gexec

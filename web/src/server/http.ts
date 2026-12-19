@@ -25,6 +25,20 @@ export function isCrossSite(request: Request): boolean {
   }
 }
 
+/**
+ * The client's IP behind our reverse proxy, or null when there is none to
+ * trust. TRUST_PROXY=1 says a proxy sits in front and sets the header itself.
+ * CLIENT_IP_HEADER picks which header that proxy sets: x-forwarded-for (Caddy
+ * in the Docker Compose setup overwrites it) or x-real-ip (Railway sets it; a
+ * client-sent X-Forwarded-For can pass through there, so it must not be read).
+ */
+export function clientIpFrom(get: (name: string) => string | null, env: Record<string, string | undefined>): string | null {
+  if (env.TRUST_PROXY !== "1") return null;
+  const header = env.CLIENT_IP_HEADER === "x-real-ip" ? "x-real-ip" : "x-forwarded-for";
+  const first = get(header)?.split(",")[0]?.trim();
+  return first ? first.slice(0, 64) : null;
+}
+
 /** Reads a JSON body with a size cap; returns undefined for missing, oversized or invalid JSON. */
 export async function readJson(request: Request, maxBytes = 16_384): Promise<unknown> {
   const length = Number(request.headers.get("content-length") ?? "0");

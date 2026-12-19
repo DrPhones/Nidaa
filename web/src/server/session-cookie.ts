@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
+import { clientIpFrom } from "./http";
 
 const secure = process.env.NODE_ENV === "production";
 // __Host- forces Secure, Path=/ and no Domain, so a subdomain cannot plant it.
@@ -26,12 +27,10 @@ export async function clearSessionCookie(): Promise<void> {
 
 /**
  * The client's IP for rate limiting. Only trusted behind our own reverse proxy
- * (TRUST_PROXY=1), which overwrites X-Forwarded-For; otherwise the header is
- * attacker-controlled and we return null (per-email limits still apply).
+ * (TRUST_PROXY=1, see clientIpFrom); otherwise the headers are attacker-controlled
+ * and we return null (per-email limits still apply).
  */
 export async function clientIp(): Promise<string | null> {
-  if (process.env.TRUST_PROXY !== "1") return null;
-  const forwarded = (await headers()).get("x-forwarded-for");
-  const first = forwarded?.split(",")[0]?.trim();
-  return first ? first.slice(0, 64) : null;
+  const h = await headers();
+  return clientIpFrom((name) => h.get(name), process.env);
 }
