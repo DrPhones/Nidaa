@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { ShopLogo } from "@/components/shop-logo";
+import { brandStyle, getPublicBranding } from "@/server/branding";
 import { getPool } from "@/server/db/pool";
 import { getCardByToken } from "@/server/loyalty";
 import { DeleteCard } from "./delete-card";
@@ -11,15 +13,16 @@ export const metadata: Metadata = { title: "بطاقة الأختام", robots: 
 
 async function Card({ params }: { params: Promise<{ slug: string; token: string }> }) {
   const { slug, token } = await params;
-  const card = await getCardByToken(getPool(), slug, token);
+  const [card, branding] = await Promise.all([getCardByToken(getPool(), slug, token), getPublicBranding(getPool(), slug)]);
   if (!card) notFound();
   const required = card.program?.stampsRequired ?? 0;
   // A reward waiting: show a full card; otherwise the progress toward the next one.
   const filled = !required ? 0 : card.rewardsAvailable > 0 ? Math.min(required, card.stamps) : card.stamps % required;
   return (
-    <>
+    <div style={brandStyle(branding)} className="flex flex-1 flex-col">
       <RememberCard slug={slug} token={token} />
       <header className="flex flex-col items-center gap-1 border-b border-zinc-200 bg-white p-4 text-center">
+        <ShopLogo slug={slug} version={branding?.logoVersion ?? null} />
         <span className="font-bold">{card.establishmentName}</span>
         <span className="text-sm text-zinc-500">بطاقة الأختام</span>
       </header>
@@ -66,7 +69,7 @@ async function Card({ params }: { params: Promise<{ slug: string; token: string 
           تصفّح المنيو
         </Link>
       </footer>
-    </>
+    </div>
   );
 }
 

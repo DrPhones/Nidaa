@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { ShopLogo } from "@/components/shop-logo";
+import { brandStyle, getPublicBranding } from "@/server/branding";
 import { getPool } from "@/server/db/pool";
 import { ALLERGEN_LABELS, getPublicMenu } from "@/server/menu";
 
@@ -13,13 +15,16 @@ function formatPrice(price: string): string {
 
 async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const menu = await getPublicMenu(getPool(), slug);
+  const [menu, branding] = await Promise.all([getPublicMenu(getPool(), slug), getPublicBranding(getPool(), slug)]);
   if (!menu) notFound();
 
   return (
-    <>
+    <div style={brandStyle(branding)} className="flex flex-1 flex-col">
       <header className="sticky top-0 z-10 flex flex-col gap-3 border-b border-zinc-200 bg-white/95 px-4 pt-4 pb-2 backdrop-blur">
-        <h1 className="text-2xl font-bold">{menu.name}</h1>
+        <div className="flex items-center gap-3">
+          <ShopLogo slug={slug} version={branding?.logoVersion ?? null} />
+          <h1 className="text-2xl font-bold">{menu.name}</h1>
+        </div>
         {menu.sections.length > 1 && (
           <nav className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2">
             {menu.sections.map((s) => (
@@ -98,7 +103,7 @@ async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
         </section>
       ))}
       <footer className="px-4 py-8 text-center text-xs text-zinc-400">الأسعار بالريال السعودي</footer>
-    </>
+    </div>
   );
 }
 

@@ -1,0 +1,39 @@
+"use server";
+
+import { refresh } from "next/cache";
+import type { ActionState } from "@/components/action-form";
+import { MAX_LOGO_BYTES, brandColorSchema, removeLogo, setBrandColor, setLogo } from "@/server/branding";
+import { requireOwner } from "@/server/dal";
+import { getPool } from "@/server/db/pool";
+
+export async function setBrandColorAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  if (formData.get("useDefault") === "1") {
+    await setBrandColor(getPool(), auth.active.establishmentId, null);
+    refresh();
+    return { ok: true, message: "رجع اللون الافتراضي" };
+  }
+  const color = brandColorSchema.safeParse(formData.get("color"));
+  if (!color.success) return { message: color.error.issues[0]?.message ?? "لون غير صحيح" };
+  await setBrandColor(getPool(), auth.active.establishmentId, color.data);
+  refresh();
+  return { ok: true, message: "حُفظ اللون" };
+}
+
+export async function uploadLogoAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const file = formData.get("logo");
+  if (!(file instanceof File) || file.size === 0) return { message: "اختر صورة الشعار" };
+  if (file.size > MAX_LOGO_BYTES) return { message: "الشعار كبير. استخدم صورة أصغر." };
+  const result = await setLogo(getPool(), auth.active.establishmentId, Buffer.from(await file.arrayBuffer()));
+  refresh();
+  if (result.ok) return { ok: true, message: "حُفظ الشعار" };
+  return { message: result.reason === "too_big" ? "الشعار كبير. استخدم صورة أصغر." : "الملف ليس صورة PNG أو JPEG أو WebP." };
+}
+
+export async function removeLogoAction(): Promise<ActionState> {
+  const auth = await requireOwner();
+  await removeLogo(getPool(), auth.active.establishmentId);
+  refresh();
+  return { ok: true, message: "حُذف الشعار" };
+}

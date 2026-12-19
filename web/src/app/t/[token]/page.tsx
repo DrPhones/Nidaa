@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { ShopLogo } from "@/components/shop-logo";
+import { brandStyle, getPublicBranding } from "@/server/branding";
 import { getPool } from "@/server/db/pool";
 import { getCustomerTicket } from "@/server/tickets";
 import { LoyaltyBox } from "./loyalty-box";
@@ -13,10 +15,12 @@ async function Ticket({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const ticket = await getCustomerTicket(getPool(), token);
   if (!ticket) notFound();
+  const branding = await getPublicBranding(getPool(), ticket.establishmentSlug);
   return (
-    <>
+    <div style={brandStyle(branding)} className="flex flex-1 flex-col">
       <link rel="manifest" href={`/t/${token}/manifest.webmanifest`} />
       <header className="flex flex-col items-center gap-1 border-b border-zinc-200 bg-white p-4 text-center">
+        <ShopLogo slug={ticket.establishmentSlug} version={branding?.logoVersion ?? null} />
         <span className="font-bold">{ticket.establishmentName}</span>
         <span className="text-sm text-zinc-500">{ticket.branchName}</span>
       </header>
@@ -38,7 +42,7 @@ async function Ticket({ params }: { params: Promise<{ token: string }> }) {
           تصفّح المنيو
         </Link>
       </footer>
-    </>
+    </div>
   );
 }
 
