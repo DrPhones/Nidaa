@@ -8,4 +8,20 @@
 
 ## الحالة
 
-مرحلة التخطيط. لا يوجد كود بعد. الخطة: [docs/phase-1-plan.md](docs/phase-1-plan.md).
+بدأ التنفيذ: الدفعة 1أ-1 (قاعدة البيانات وعزل بيانات كل منشأة) في مجلد `web/`.
+الخطة: [docs/phase-1-plan.md](docs/phase-1-plan.md).
+
+## التشغيل محلياً
+
+يحتاج Node.js 22 وPostgreSQL 16.
+
+```bash
+cd web
+npm install
+# مرة واحدة: إنشاء الأدوار وقاعدة البيانات (انظر التعليمات داخل الملف)
+psql "$ADMIN_DATABASE_URL" -v owner_password=... -v app_password=... -f db/bootstrap.sql
+MIGRATION_DATABASE_URL=... npm run db:migrate
+TEST_ADMIN_DATABASE_URL=... npm test
+```
+
+أسماء المتغيرات في `web/.env.example`. لا تضع قيماً حقيقية في أي ملف داخل المستودع.
