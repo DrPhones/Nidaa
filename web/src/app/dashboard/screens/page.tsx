@@ -32,7 +32,7 @@ async function Screens() {
             <div className="flex flex-col">
               <span className="font-medium">{s.name}</span>
               <span className="text-sm text-zinc-600">
-                {s.kind === "kitchen" ? "مطبخ" : "صالة"} · {branchName.get(s.branchId)}
+                {s.kind === "kitchen" ? "مطبخ" : s.kind === "waiting" ? "صالة" : "عند الكاشير"} · {branchName.get(s.branchId)}
               </span>
             </div>
             <ActionForm action={revokeScreenAction} className="flex flex-col gap-1">

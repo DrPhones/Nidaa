@@ -90,6 +90,7 @@ export type ApiTicket = {
   created_at: string;
   ready_at: string | null;
   seen_at: string | null;
+  coming_at: string | null;
   handed_over_at: string | null;
   cancelled_at: string | null;
 };
@@ -110,6 +111,7 @@ export function toApiTicket(t: Ticket, baseUrl: string): ApiTicket {
     created_at: t.createdAt.toISOString(),
     ready_at: iso(t.readyAt),
     seen_at: iso(t.seenAt),
+    coming_at: iso(t.comingAt),
     handed_over_at: iso(t.handedOverAt),
     cancelled_at: iso(t.cancelledAt),
   };

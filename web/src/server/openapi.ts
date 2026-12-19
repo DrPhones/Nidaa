@@ -278,6 +278,11 @@ export const openApiDocument = {
           created_at: { type: "string", format: "date-time" },
           ready_at: { type: ["string", "null"], format: "date-time" },
           seen_at: { type: ["string", "null"], format: "date-time", description: "When the customer opened the ring." },
+          coming_at: {
+            type: ["string", "null"],
+            format: "date-time",
+            description: "When the customer tapped \"on my way\" after the ring.",
+          },
           handed_over_at: { type: ["string", "null"], format: "date-time" },
           cancelled_at: { type: ["string", "null"], format: "date-time" },
         },

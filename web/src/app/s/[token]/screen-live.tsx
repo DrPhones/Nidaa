@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { chime, unlockSound } from "@/components/chime";
-import type { ScreenView } from "@/server/tickets";
+import type { PublicScreenView } from "@/server/screen-public";
 
-export function ScreenLive({ token, initial }: { token: string; initial: ScreenView }) {
-  const [view, setView] = useState<ScreenView>(initial);
+export function ScreenLive({ token, initial }: { token: string; initial: PublicScreenView }) {
+  const [view, setView] = useState<PublicScreenView>(initial);
   const [offline, setOffline] = useState(false);
   const [soundOn, setSoundOn] = useState(false);
   const knownReady = useRef(new Set(initial.tickets.filter((t) => t.status !== "waiting").map((t) => t.id)));
@@ -20,7 +20,7 @@ export function ScreenLive({ token, initial }: { token: string; initial: ScreenV
           return;
         }
         if (!response.ok) return;
-        const next = (await response.json()) as ScreenView;
+        const next = (await response.json()) as PublicScreenView;
         if (stopped) return;
         const newlyReady = next.tickets.filter((t) => t.status !== "waiting" && !knownReady.current.has(t.id));
         newlyReady.forEach((t) => knownReady.current.add(t.id));
@@ -77,7 +77,26 @@ export function ScreenLive({ token, initial }: { token: string; initial: ScreenV
         </div>
       </header>
 
-      {view.kind === "kitchen" ? (
+      {view.kind === "counter" ? (
+        <main className="flex flex-1 flex-col items-center justify-center gap-6 p-6 text-center">
+          {view.counter ? (
+            <>
+              <p className="text-3xl font-bold">امسح الرمز لتتابع طلبك</p>
+              {/* eslint-disable-next-line @next/next/no-img-element -- a data: URL, nothing to optimise */}
+              <img src={view.counter.qrDataUrl} alt={`رمز QR لطلب ${view.counter.number}`} className="h-80 w-80 rounded-2xl bg-white p-3" />
+              <p className="text-xl text-zinc-300">
+                طلب رقم{" "}
+                <span className="text-5xl font-black text-white" dir="ltr">
+                  {view.counter.number}
+                </span>
+              </p>
+              <p className="text-zinc-400">نرسل لك تنبيهاً على جوالك لما يجهز.</p>
+            </>
+          ) : (
+            <p className="text-4xl font-bold">أهلاً بك في {view.establishmentName}</p>
+          )}
+        </main>
+      ) : view.kind === "kitchen" ? (
         <main className="grid flex-1 gap-4 p-6 sm:grid-cols-2 lg:grid-cols-4">
           {waiting.map((t) => (
             <button

@@ -10,7 +10,7 @@ import { createScreen, revokeScreen } from "@/server/tickets";
 
 const screenSchema = z.object({
   branchId: z.uuid(),
-  kind: z.enum(["kitchen", "waiting"]),
+  kind: z.enum(["kitchen", "waiting", "counter"]),
   name: z.string().trim().min(1, "اكتب اسماً للشاشة").max(60),
 });
 

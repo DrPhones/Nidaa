@@ -23,6 +23,7 @@ export function NewScreenForm({ branches }: { branches: { id: string; name: stri
           <select name="kind" className="input">
             <option value="kitchen">شاشة المطبخ (تعلّم الطلب جاهز)</option>
             <option value="waiting">شاشة الصالة (أرقام فقط)</option>
+            <option value="counter">شاشة العميل عند الكاشير (رمز QR للطلب الجديد)</option>
           </select>
         </label>
         <label className="flex flex-col gap-1">

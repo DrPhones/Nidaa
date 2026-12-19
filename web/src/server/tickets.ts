@@ -44,6 +44,8 @@ export type Ticket = {
   seenAt: Date | null;
   handedOverAt: Date | null;
   cancelledAt: Date | null;
+  /** The customer tapped "on my way" after the ready ring. */
+  comingAt: Date | null;
   /** Created with a test API key: never rings a phone and never shows on screens. */
   isTest: boolean;
 };
@@ -65,12 +67,13 @@ type TicketRow = {
   seen_at: Date | null;
   handed_over_at: Date | null;
   cancelled_at: Date | null;
+  coming_at: Date | null;
   is_test: boolean;
 };
 
 const TICKET_COLUMNS =
   "t.id, t.branch_id, t.number, t.customer_name, t.note, t.external_ref, t.public_token, t.status, t.created_at, t.ready_at, " +
-  "t.seen_at, t.handed_over_at, t.cancelled_at, t.is_test";
+  "t.seen_at, t.handed_over_at, t.cancelled_at, t.coming_at, t.is_test";
 
 /** SQL condition for a TicketScope passed as $2 (branch id) and $3 (is_test). */
 const SCOPE_SQL = "($2::uuid is null or t.branch_id = $2) and ($3::boolean is null or t.is_test = $3)";
@@ -91,6 +94,7 @@ function toTicket(r: TicketRow): Ticket {
     seenAt: r.seen_at,
     handedOverAt: r.handed_over_at,
     cancelledAt: r.cancelled_at,
+    comingAt: r.coming_at,
     isTest: r.is_test,
   };
 }
@@ -315,6 +319,7 @@ export type CustomerTicket = {
   googleReviewUrl: string | null;
   /** The establishment's active stamp card, if any. */
   loyalty: { stampsRequired: number; reward: string } | null;
+  coming: boolean;
 };
 
 /** How long after collecting the order a customer can still rate it. */
@@ -352,11 +357,12 @@ export function getCustomerTicket(pool: Pool, token: string): Promise<CustomerTi
       google_review_url: string | null;
       stamps_required: number | null;
       reward: string | null;
+      coming: boolean;
     }>(
       `select t.number, t.status, e.name as e_name, e.slug as e_slug, b.name as b_name,
               exists (select 1 from ratings r where r.ticket_id = t.id) as rated,
               coalesce(t.handed_over_at > now() - make_interval(days => $2), false) as in_window,
-              e.google_review_url, lp.stamps_required, lp.reward
+              e.google_review_url, lp.stamps_required, lp.reward, t.coming_at is not null as coming
        from tickets t join establishments e on e.id = t.establishment_id join branches b on b.id = t.branch_id
        left join loyalty_programs lp on lp.establishment_id = t.establishment_id and lp.active and not t.is_test
        where t.id = $1`,
@@ -373,6 +379,7 @@ export function getCustomerTicket(pool: Pool, token: string): Promise<CustomerTi
       rated: r.rated,
       googleReviewUrl: r.rated ? r.google_review_url : null,
       loyalty: r.stamps_required && r.reward ? { stampsRequired: r.stamps_required, reward: r.reward } : null,
+      coming: r.coming,
     };
   });
 }
@@ -386,6 +393,26 @@ export async function markSeenByCustomer(pool: Pool, token: string): Promise<boo
     if (res.rowCount !== 1) return false;
     await enqueueTicketEvent(client, ticket.id, "ticket.seen");
     return true;
+  });
+  return result ?? false;
+}
+
+/**
+ * The customer taps "on my way" once the order is ready. That also counts as
+ * having seen the ring, so re-rings stop. Returns false when the order is not
+ * ready (or no longer open).
+ */
+export async function markComing(pool: Pool, token: string): Promise<boolean> {
+  const result = await withTicketToken(pool, token, async (client, ticket) => {
+    const seen = await client.query("update tickets set status = 'seen', seen_at = now() where id = $1 and status = 'ready'", [
+      ticket.id,
+    ]);
+    if (seen.rowCount === 1) await enqueueTicketEvent(client, ticket.id, "ticket.seen");
+    const res = await client.query(
+      "update tickets set coming_at = coalesce(coming_at, now()) where id = $1 and status = 'seen'",
+      [ticket.id],
+    );
+    return res.rowCount === 1;
   });
   return result ?? false;
 }
@@ -426,7 +453,7 @@ export async function addPushSubscription(
 
 // ---- Display screens ----
 
-export type ScreenKind = "kitchen" | "waiting";
+export type ScreenKind = "kitchen" | "waiting" | "counter";
 export type Screen = { id: string; branchId: string; kind: ScreenKind; name: string; createdAt: Date };
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest();
@@ -473,7 +500,12 @@ export type ScreenView = {
   establishmentName: string;
   branchName: string;
   tickets: { id: string; number: string; status: TicketStatus; customerName: string | null; note: string | null }[];
+  /** Counter screen only: the order just created, for the customer to scan. */
+  counter: { number: string; publicToken: string } | null;
 };
+
+/** How long the counter screen keeps showing a new order's QR code. */
+export const COUNTER_SHOW_MINUTES = 3;
 
 async function withScreen<T>(
   pool: Pool,
@@ -502,6 +534,19 @@ export function getScreenView(pool: Pool, token: string): Promise<ScreenView | n
        where s.id = $1`,
       [screen.id],
     );
+    const base = { kind: screen.kind, name: meta.rows[0].s_name, establishmentName: meta.rows[0].e_name, branchName: meta.rows[0].b_name };
+    if (screen.kind === "counter") {
+      // The counter screen shows only the newest open order, never a list or names.
+      const latest = await client.query<{ number: string; public_token: string }>(
+        `select t.number, t.public_token from tickets t
+         where t.branch_id = $1 and t.status = 'waiting' and not t.is_test
+           and t.created_at > now() - make_interval(mins => $2)
+         order by t.created_at desc limit 1`,
+        [screen.branchId, COUNTER_SHOW_MINUTES],
+      );
+      const r = latest.rows[0];
+      return { ...base, tickets: [], counter: r ? { number: r.number, publicToken: r.public_token } : null };
+    }
     const { rows } = await client.query<{
       id: string;
       number: string;
@@ -519,10 +564,8 @@ export function getScreenView(pool: Pool, token: string): Promise<ScreenView | n
     );
     const isKitchen = screen.kind === "kitchen";
     return {
-      kind: screen.kind,
-      name: meta.rows[0].s_name,
-      establishmentName: meta.rows[0].e_name,
-      branchName: meta.rows[0].b_name,
+      ...base,
+      counter: null,
       tickets: rows.map((r) => ({
         id: r.id,
         number: r.number,

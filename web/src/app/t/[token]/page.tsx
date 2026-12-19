@@ -24,6 +24,7 @@ async function Ticket({ params }: { params: Promise<{ token: string }> }) {
         token={token}
         number={ticket.number}
         initialStatus={ticket.status}
+        initialComing={ticket.coming}
         initialRating={{ canRate: ticket.canRate, rated: ticket.rated, googleReviewUrl: ticket.googleReviewUrl }}
         vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? null}
       />

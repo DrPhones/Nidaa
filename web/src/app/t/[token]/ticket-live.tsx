@@ -50,16 +50,19 @@ export function TicketLive({
   token,
   number,
   initialStatus,
+  initialComing,
   initialRating,
   vapidPublicKey,
 }: {
   token: string;
   number: string;
   initialStatus: Status;
+  initialComing: boolean;
   initialRating: RatingState;
   vapidPublicKey: string | null;
 }) {
   const [status, setStatus] = useState<Status>(initialStatus);
+  const [coming, setComing] = useState(initialComing);
   const [rating, setRating] = useState<RatingState>(initialRating);
   const [push, setPush] = useState<PushState>("unknown");
   const reportedSeen = useRef(false);
@@ -73,9 +76,10 @@ export function TicketLive({
       try {
         const response = await fetch(`/api/t/${token}`, { cache: "no-store" });
         if (response.ok) {
-          const body = (await response.json()) as { status: Status } & RatingState;
+          const body = (await response.json()) as { status: Status; coming: boolean } & RatingState;
           if (!stopped) {
             setStatus(body.status);
+            setComing(body.coming);
             setRating({ canRate: body.canRate, rated: body.rated, googleReviewUrl: body.googleReviewUrl });
           }
         }
@@ -115,6 +119,17 @@ export function TicketLive({
       cancelled = true;
     };
   }, [vapidPublicKey]);
+
+  const sayComing = useCallback(async () => {
+    setComing(true);
+    try {
+      const response = await fetch(`/api/t/${token}/coming`, { method: "POST" });
+      const body = response.ok ? ((await response.json()) as { coming: boolean }) : { coming: false };
+      setComing(body.coming);
+    } catch {
+      setComing(false);
+    }
+  }, [token]);
 
   const enablePush = useCallback(async () => {
     unlockSound();
@@ -157,6 +172,15 @@ export function TicketLive({
       >
         {LABEL[status]}
       </p>
+
+      {ready &&
+        (coming ? (
+          <p className="text-sm text-emerald-700">أبلغنا الموظفين أنك في الطريق.</p>
+        ) : (
+          <button onClick={sayComing} className="btn-primary">
+            أنا جاي
+          </button>
+        ))}
 
       {status === "handed_over" && <RatingForm key={String(rating.canRate)} token={token} state={rating} />}
 

@@ -11,6 +11,7 @@ import {
   getCustomerTicket,
   getScreenView,
   listTodayTickets,
+  markComing,
   markHandedOver,
   markReady,
   markReadyFromScreen,
@@ -212,6 +213,7 @@ describe("customer page", () => {
       rated: false,
       googleReviewUrl: null,
       loyalty: null,
+      coming: false,
     });
     expect(await getCustomerTicket(app, "A".repeat(22))).toBeNull();
     expect(await getCustomerTicket(app, "short")).toBeNull();
@@ -253,6 +255,39 @@ describe("customer page", () => {
     await processDueJobs(worker, pusher);
     expect(pusher.sent).toHaveLength(1); // re-rings ran but sent nothing
     expect((await jobsFor(shop.establishmentId, t.id)).every((j) => j.done)).toBe(true);
+  });
+
+  it("\"on my way\" works only once the order is ready, stops re-rings and keeps its first time", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "63");
+    const mine = sub(63);
+    expect(await addPushSubscription(app, t.publicToken, mine)).toEqual({ ok: true });
+    expect(await markComing(app, t.publicToken)).toBe(false); // still being prepared
+    expect((await getCustomerTicket(app, t.publicToken))?.coming).toBe(false);
+
+    await markReady(app, shop.establishmentId, t.id);
+    expect(await markComing(app, t.publicToken)).toBe(true);
+    const view = await getCustomerTicket(app, t.publicToken);
+    expect(view).toMatchObject({ status: "seen", coming: true });
+    const first = await withTenant(app, shop.establishmentId, (c) =>
+      c.query<{ coming_at: Date }>("select coming_at from tickets where id = $1", [t.id]),
+    );
+    expect(await markComing(app, t.publicToken)).toBe(true); // a second tap changes nothing
+    const second = await withTenant(app, shop.establishmentId, (c) =>
+      c.query<{ coming_at: Date }>("select coming_at from tickets where id = $1", [t.id]),
+    );
+    expect(second.rows[0].coming_at).toEqual(first.rows[0].coming_at);
+
+    await makeJobsDue(shop.establishmentId, t.id);
+    const pusher = new RecordingPusher();
+    await processDueJobs(worker, pusher);
+    // Counts as seen: the subscribed phone gets no ring at all.
+    expect(pusher.sent.filter((x) => x.target.endpoint === mine.endpoint)).toHaveLength(0);
+    expect((await jobsFor(shop.establishmentId, t.id)).every((j) => j.done)).toBe(true);
+
+    await markHandedOver(app, shop.establishmentId, t.id);
+    expect(await markComing(app, t.publicToken)).toBe(false);
+    expect(await markComing(app, "A".repeat(22))).toBe(false);
   });
 
   it("limits subscriptions and refuses them after the order is collected", async () => {
@@ -364,6 +399,34 @@ describe("screens", () => {
     );
     await revokeScreen(app, shop.establishmentId, screens.rows[0].id);
     expect(await getScreenView(app, kitchen.token)).toBeNull();
+  });
+
+  it("the counter screen shows only the newest open order of its branch, briefly, and cannot act", async () => {
+    const shop = await newShop();
+    const counter = await createScreen(app, shop.establishmentId, { branchId: shop.branchId, kind: "counter", name: "الكاشير" });
+    const kitchen = await createScreen(app, shop.establishmentId, { branchId: shop.branchId, kind: "kitchen", name: "المطبخ" });
+    if (!counter.ok || !kitchen.ok) throw new Error("setup");
+    expect(await getScreenView(app, counter.token)).toMatchObject({ kind: "counter", tickets: [], counter: null });
+
+    const older = await ticket(shop, "10");
+    const newest = await ticket(shop, "11");
+    await createTicket(app, shop.establishmentId, input(shop.otherBranchId, "12"), "dashboard");
+    const test = await ticket(shop, "13");
+    await withTenant(app, shop.establishmentId, (c) => c.query("update tickets set is_test = true where id = $1", [test.id]));
+
+    const view = await getScreenView(app, counter.token);
+    expect(view?.tickets).toEqual([]);
+    expect(view?.counter).toEqual({ number: "11", publicToken: newest.publicToken });
+    expect((await getScreenView(app, kitchen.token))?.counter).toBeNull();
+    expect(await markReadyFromScreen(app, counter.token, newest.id)).toEqual({ ok: false, reason: "forbidden" });
+
+    await markReady(app, shop.establishmentId, newest.id);
+    expect((await getScreenView(app, counter.token))?.counter?.number).toBe("10");
+
+    await withTenant(app, shop.establishmentId, (c) =>
+      c.query("update tickets set created_at = now() - interval '4 minutes' where id = $1", [older.id]),
+    );
+    expect((await getScreenView(app, counter.token))?.counter).toBeNull();
   });
 
   it("a kitchen screen cannot act on another branch's ticket", async () => {
