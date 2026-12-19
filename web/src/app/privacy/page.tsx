@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-export const metadata: Metadata = { title: "الخصوصية | نداء" };
+export const metadata: Metadata = { title: "الخصوصية" };
 
 /**
  * What a customer's data is used for and how long it is kept. Every period

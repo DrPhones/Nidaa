@@ -5,7 +5,7 @@ import { AUDIT_PAGE_SIZE, listAuditEvents, type AuditEvent } from "@/server/audi
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 
-export const metadata: Metadata = { title: "سجل العمليات | نداء" };
+export const metadata: Metadata = { title: "سجل العمليات" };
 
 const ROLE: Record<string, string> = { owner: "مالك", branch_manager: "مدير فرع", cashier: "كاشير" };
 

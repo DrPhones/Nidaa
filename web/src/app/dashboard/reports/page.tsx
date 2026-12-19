@@ -10,7 +10,7 @@ import { getReport } from "@/server/reports";
 import { BarChart } from "./bar-chart";
 import { GoogleReviewForm } from "./google-review-form";
 
-export const metadata: Metadata = { title: "التقارير | نداء" };
+export const metadata: Metadata = { title: "التقارير" };
 
 const dateFormat = new Intl.DateTimeFormat("ar-SA", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh" });
 const minutes = (seconds: number | null) => (seconds === null ? "—" : (seconds / 60).toFixed(1));

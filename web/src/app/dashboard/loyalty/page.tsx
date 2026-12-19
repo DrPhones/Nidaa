@@ -7,7 +7,7 @@ import { getProgram, loyaltyStats } from "@/server/loyalty";
 import { ProgramForm } from "./program-form";
 import { StaffRedeem } from "./staff-redeem";
 
-export const metadata: Metadata = { title: "بطاقة الأختام | نداء" };
+export const metadata: Metadata = { title: "بطاقة الأختام" };
 
 async function Loyalty() {
   const auth = await requireActive();

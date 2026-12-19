@@ -5,7 +5,7 @@ const RESEND_ENDPOINT = "https://api.resend.com/emails";
 function loginEmailHtml(code: string): string {
   // `code` is always six digits (generated server-side), so it needs no escaping.
   return `<!doctype html><html lang="ar" dir="rtl"><body style="font-family:Tahoma,Arial,sans-serif">
-<p>رمز الدخول إلى نداء:</p>
+<p>رمز الدخول إلى لوحة التحكم:</p>
 <p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p>
 <p>الرمز صالح لمدة 10 دقائق ولمرة واحدة. إذا لم تطلبه فتجاهل هذه الرسالة.</p>
 </body></html>`;
@@ -31,7 +31,7 @@ export class ResendSender implements LoginCodeSender {
         from: this.from,
         to: [email],
         subject: `رمز الدخول: ${code}`,
-        text: `رمز الدخول إلى نداء: ${code}\nصالح لمدة 10 دقائق ولمرة واحدة.`,
+        text: `رمز الدخول إلى لوحة التحكم: ${code}\nصالح لمدة 10 دقائق ولمرة واحدة.`,
         html: loginEmailHtml(code),
       }),
       signal: AbortSignal.timeout(10_000),

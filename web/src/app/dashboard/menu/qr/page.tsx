@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { requireOwner } from "@/server/dal";
 import { appUrl } from "@/server/http";
 
-export const metadata: Metadata = { title: "باركود المنيو للطباعة | نداء" };
+export const metadata: Metadata = { title: "باركود المنيو للطباعة" };
 
 /** At most this many table cards on one print run, so the page stays light. */
 const MAX_TABLES = 60;

@@ -10,7 +10,7 @@ import { listTodayTickets, type Ticket, type TicketStatus } from "@/server/ticke
 import { ticketTransitionAction } from "./actions";
 import { NewTicketForm } from "./new-ticket-form";
 
-export const metadata: Metadata = { title: "الطلبات | نداء" };
+export const metadata: Metadata = { title: "الطلبات" };
 
 const STATUS: Record<TicketStatus, { label: string; className: string }> = {
   waiting: { label: "قيد التحضير", className: "bg-amber-100 text-amber-800" },

@@ -8,7 +8,7 @@ import { listBranchDetails, listStaff } from "@/server/staff";
 import { removeStaffAction } from "./actions";
 import { AddStaffForm, BranchForm } from "./forms";
 
-export const metadata: Metadata = { title: "الفريق والفروع | نداء" };
+export const metadata: Metadata = { title: "الفريق والفروع" };
 
 const ROLE = { owner: "مالك", branch_manager: "مدير فرع", cashier: "كاشير" } as const;
 

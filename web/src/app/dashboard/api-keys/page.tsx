@@ -11,7 +11,7 @@ import { disableWebhookAction, revokeApiKeyAction } from "./actions";
 import { NewKeyForm } from "./new-key-form";
 import { NewWebhookForm } from "./new-webhook-form";
 
-export const metadata: Metadata = { title: "مفاتيح الربط | نداء" };
+export const metadata: Metadata = { title: "مفاتيح الربط" };
 
 const dateFormat = new Intl.DateTimeFormat("ar-SA", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh" });
 

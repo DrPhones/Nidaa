@@ -19,7 +19,7 @@ import {
 } from "./actions";
 import { ImportForm } from "./import-form";
 
-export const metadata: Metadata = { title: "المنيو | نداء" };
+export const metadata: Metadata = { title: "المنيو" };
 
 function ItemFields({ sections, item, sectionId }: { sections: MenuSection[]; item?: MenuItem; sectionId: string }) {
   return (

@@ -9,7 +9,7 @@ import { listScreens } from "@/server/tickets";
 import { revokeScreenAction } from "./actions";
 import { NewScreenForm } from "./new-screen-form";
 
-export const metadata: Metadata = { title: "الشاشات | نداء" };
+export const metadata: Metadata = { title: "الشاشات" };
 
 async function Screens() {
   const auth = await requireOwner();

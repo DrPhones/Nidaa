@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { requireUser } from "@/server/dal";
 import { OnboardingForm } from "./onboarding-form";
 
-export const metadata: Metadata = { title: "منشأة جديدة | نداء" };
+export const metadata: Metadata = { title: "منشأة جديدة" };
 
 async function Gate() {
   // Only signed-in users may create an establishment; the action checks again.

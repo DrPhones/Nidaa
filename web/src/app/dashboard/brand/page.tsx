@@ -8,7 +8,7 @@ import { getPool } from "@/server/db/pool";
 import { removeLogoAction, setBrandColorAction } from "./actions";
 import { LogoForm } from "./logo-form";
 
-export const metadata: Metadata = { title: "الشعار واللون | نداء" };
+export const metadata: Metadata = { title: "الشعار واللون" };
 
 const DEFAULT_COLOR = "#0f766e";
 

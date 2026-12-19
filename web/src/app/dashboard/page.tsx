@@ -6,7 +6,7 @@ import { getPool } from "@/server/db/pool";
 import { listBranches } from "@/server/establishments";
 import { logoutAction, switchEstablishmentAction } from "./actions";
 
-export const metadata: Metadata = { title: "لوحة التحكم | نداء" };
+export const metadata: Metadata = { title: "لوحة التحكم" };
 
 const ROLE_LABEL = { owner: "مالك", branch_manager: "مدير فرع", cashier: "كاشير" } as const;
 
@@ -61,6 +61,12 @@ async function Dashboard() {
             <span className="font-semibold">الربط مع الكاشير</span>
             <span className="text-sm text-zinc-600">مفاتيح الـ API لنظام نقاط البيع</span>
           </Link>
+        )}
+        {auth.active.role === "owner" && (
+          <a href="/dashboard/export" className="card" download>
+            <span className="font-semibold">تصدير بيانات المنشأة</span>
+            <span className="text-sm text-zinc-600">ملف JSON بالمنيو والطلبات والتقييمات والبطاقات والفريق</span>
+          </a>
         )}
         {auth.active.role === "owner" && (
           <Link href="/dashboard/audit" className="card">
