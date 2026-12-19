@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { enterTenant, isPgError, withDbContext } from "./db/tenant";
+import { enqueueTicketEvent } from "./webhooks";
 
 /** First ring when the order is ready, then again if the customer has not looked. */
 export const RING_SCHEDULE_MINUTES = [0, 1, 2, 4];
@@ -222,6 +223,7 @@ export async function readyInTransaction(
         [establishmentId, ticketId, RING_SCHEDULE_MINUTES],
       );
     }
+    await enqueueTicketEvent(client, ticketId, "ticket.ready");
     return { ok: true, changed: true, ticket: toTicket(updated.rows[0]) };
   }
   const current = await client.query<TicketRow>(
@@ -283,6 +285,7 @@ async function moveTo(
         `update tickets t set status = $2, ${stamp} = now() where t.id = $1 returning ${TICKET_COLUMNS}`,
         [ticketId, target],
       );
+      await enqueueTicketEvent(client, ticketId, target === "handed_over" ? "ticket.handed_over" : "ticket.cancelled");
       return { ok: true, changed: true, ticket: toTicket(updated.rows[0]) } as const;
     });
   } catch (error) {
@@ -351,7 +354,9 @@ export async function markSeenByCustomer(pool: Pool, token: string): Promise<boo
     const res = await client.query("update tickets set status = 'seen', seen_at = now() where id = $1 and status = 'ready'", [
       ticket.id,
     ]);
-    return res.rowCount === 1;
+    if (res.rowCount !== 1) return false;
+    await enqueueTicketEvent(client, ticket.id, "ticket.seen");
+    return true;
   });
   return result ?? false;
 }

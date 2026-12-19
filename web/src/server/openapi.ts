@@ -1,4 +1,6 @@
 import { API_RATE_LIMIT_PER_MINUTE, IDEMPOTENCY_TTL_HOURS } from "./api-keys";
+import { SIGNATURE_TOLERANCE_SECONDS, WEBHOOK_EVENT_TYPES } from "./webhooks";
+import { WEBHOOK_MAX_ATTEMPTS } from "./worker";
 
 const error = (description: string) => ({
   description,
@@ -56,6 +58,14 @@ export const openApiDocument = {
       "",
       "**Errors.** Every error has the body `{ \"error\": { \"code\", \"message\", \"fields\"? } }`. Invalid input is a 400",
       "that names each field.",
+      "",
+      "**Webhooks.** The owner adds an https URL in the dashboard and receives a signing secret (`whsec_…`) once. We POST",
+      `an event when a ticket is ${WEBHOOK_EVENT_TYPES.map((t) => "`" + t + "`").join(", ")}. Test endpoints receive test tickets only.`,
+      "Verify every request before trusting it: take the raw body and the `Nidaa-Signature` header",
+      "(`t=<unix seconds>,v1=<hex>`), compute HMAC-SHA256 with the secret over `<t>.<raw body>`, compare with v1 in",
+      `constant time, and refuse it if t is more than ${SIGNATURE_TOLERANCE_SECONDS} seconds from now. Answer 2xx within 10 seconds;`,
+      `anything else is retried with growing delays (${WEBHOOK_MAX_ATTEMPTS} attempts over about 11 hours). Delivery is at least once:`,
+      "ignore an event whose `Nidaa-Event-Id` you already handled. Redirects are not followed.",
     ].join("\n"),
   },
   servers: [{ url: "/api/v1" }],
@@ -187,6 +197,40 @@ export const openApiDocument = {
       },
     },
   },
+  webhooks: Object.fromEntries(
+    WEBHOOK_EVENT_TYPES.map((type) => [
+      type,
+      {
+        post: {
+          operationId: `webhook_${type.replace(".", "_")}`,
+          summary: `Sent when a ticket becomes ${type.split(".")[1].replace("_", " ")}`,
+          security: [],
+          parameters: [
+            {
+              name: "Nidaa-Signature",
+              in: "header",
+              required: true,
+              description: "t=<unix seconds>,v1=<hex HMAC-SHA256>",
+              schema: { type: "string" },
+            },
+            {
+              name: "Nidaa-Event-Id",
+              in: "header",
+              required: true,
+              description: "Same as the body id; use it to ignore repeats.",
+              schema: { type: "string", format: "uuid" },
+            },
+            { name: "Nidaa-Event-Type", in: "header", required: true, schema: { type: "string", enum: [type] } },
+          ],
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { $ref: "#/components/schemas/WebhookEvent" } } },
+          },
+          responses: { "2XX": { description: "Received. Any other answer is retried." } },
+        },
+      },
+    ]),
+  ),
   components: {
     securitySchemes: {
       bearerAuth: {
@@ -243,6 +287,38 @@ export const openApiDocument = {
           { $ref: "#/components/schemas/Ticket" },
           { type: "object", required: ["changed"], properties: { changed: { type: "boolean" } } },
         ],
+      },
+      WebhookEvent: {
+        type: "object",
+        required: ["id", "type", "created_at", "data"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          type: { type: "string", enum: [...WEBHOOK_EVENT_TYPES] },
+          created_at: { type: "string", format: "date-time" },
+          data: {
+            type: "object",
+            required: ["ticket"],
+            properties: {
+              ticket: {
+                type: "object",
+                description: "The ticket after the change. Customer name and note are not sent.",
+                properties: {
+                  id: { type: "string", format: "uuid" },
+                  branch_id: { type: "string", format: "uuid" },
+                  number: { type: "string" },
+                  status: { type: "string", enum: ["waiting", "ready", "seen", "handed_over", "cancelled"] },
+                  external_ref: { type: ["string", "null"] },
+                  test: { type: "boolean" },
+                  created_at: { type: "string", format: "date-time" },
+                  ready_at: { type: ["string", "null"], format: "date-time" },
+                  seen_at: { type: ["string", "null"], format: "date-time" },
+                  handed_over_at: { type: ["string", "null"], format: "date-time" },
+                  cancelled_at: { type: ["string", "null"], format: "date-time" },
+                },
+              },
+            },
+          },
+        },
       },
       Branch: {
         type: "object",

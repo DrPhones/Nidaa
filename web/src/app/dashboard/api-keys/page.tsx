@@ -6,8 +6,10 @@ import { listApiKeys } from "@/server/api-keys";
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { listBranches } from "@/server/establishments";
-import { revokeApiKeyAction } from "./actions";
+import { listWebhookEndpoints } from "@/server/webhooks";
+import { disableWebhookAction, revokeApiKeyAction } from "./actions";
 import { NewKeyForm } from "./new-key-form";
+import { NewWebhookForm } from "./new-webhook-form";
 
 export const metadata: Metadata = { title: "مفاتيح الربط | نداء" };
 
@@ -15,9 +17,10 @@ const dateFormat = new Intl.DateTimeFormat("ar-SA", { dateStyle: "medium", timeS
 
 async function ApiKeys() {
   const auth = await requireOwner();
-  const [branches, keys] = await Promise.all([
+  const [branches, keys, endpoints] = await Promise.all([
     listBranches(getPool(), auth.active.establishmentId),
     listApiKeys(getPool(), auth.active.establishmentId),
+    listWebhookEndpoints(getPool(), auth.active.establishmentId),
   ]);
   const branchName = new Map(branches.map((b) => [b.id, b.name]));
   return (
@@ -51,6 +54,36 @@ async function ApiKeys() {
           </li>
         ))}
         {keys.length === 0 && <li className="p-3 text-sm text-zinc-500">لا مفاتيح بعد.</li>}
+      </ul>
+
+      <h2 className="text-xl font-bold">إشعار نظامك (Webhooks)</h2>
+      <p className="text-sm text-zinc-600">
+        نرسل لنظامك رسالة موقّعة عند: جاهز، شافها العميل، تم التسليم، أُلغي. نعيد المحاولة إذا فشل الإرسال.
+      </p>
+      <NewWebhookForm />
+      <ul className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white">
+        {endpoints.map((e) => (
+          <li key={e.id} className="flex items-center justify-between gap-3 p-3">
+            <div className="flex min-w-0 flex-col">
+              <span className="truncate font-medium" dir="ltr">
+                {e.url}
+              </span>
+              <span className="text-sm text-zinc-600">
+                {e.isTest ? "طلبات التجربة" : "طلبات حقيقية"} ·{" "}
+                {e.lastAttemptAt === null
+                  ? "لم يُرسل شيء بعد"
+                  : e.lastDelivered
+                    ? "آخر إرسال نجح"
+                    : `آخر إرسال فشل${e.lastStatus ? ` (${e.lastStatus})` : ""}`}
+              </span>
+            </div>
+            <ActionForm action={disableWebhookAction} className="flex flex-col gap-1">
+              <input type="hidden" name="endpointId" value={e.id} />
+              <button className="btn-danger">إيقاف</button>
+            </ActionForm>
+          </li>
+        ))}
+        {endpoints.length === 0 && <li className="p-3 text-sm text-zinc-500">لا روابط بعد.</li>}
       </ul>
     </div>
   );

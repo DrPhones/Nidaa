@@ -6,6 +6,7 @@ import type { ActionState } from "@/components/action-form";
 import { createApiKey, MAX_ACTIVE_API_KEYS, newApiKeySchema, revokeApiKey } from "@/server/api-keys";
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
+import { createWebhookEndpoint, disableWebhookEndpoint, loadWebhookKey, MAX_WEBHOOK_ENDPOINTS } from "@/server/webhooks";
 
 export type CreateApiKeyState = ActionState & { key?: string };
 
@@ -36,4 +37,35 @@ export async function revokeApiKeyAction(_: ActionState, formData: FormData): Pr
   const ok = await revokeApiKey(getPool(), auth.active.establishmentId, id.data);
   refresh();
   return ok ? { ok: true } : { message: "المفتاح غير موجود" };
+}
+
+export type CreateWebhookState = ActionState & { secret?: string };
+
+export async function createWebhookAction(_: CreateWebhookState, formData: FormData): Promise<CreateWebhookState> {
+  const auth = await requireOwner();
+  const serverKey = loadWebhookKey(process.env.WEBHOOK_SECRET_KEY);
+  if (!serverKey) return { message: "الـ Webhooks غير مفعّلة على الخادم بعد." };
+  const url = z.string().trim().min(1, "اكتب الرابط").max(500).safeParse(formData.get("url"));
+  if (!url.success) return { message: url.error.issues[0]?.message ?? "رابط غير صالح" };
+  const result = await createWebhookEndpoint(
+    getPool(),
+    auth.active.establishmentId,
+    { url: url.data, isTest: formData.get("mode") === "test" },
+    serverKey,
+  );
+  refresh();
+  if (!result.ok) {
+    return { message: result.reason === "too_many" ? `الحد ${MAX_WEBHOOK_ENDPOINTS} روابط نشطة.` : result.message };
+  }
+  // Shown once: the secret is derived on the server and never stored.
+  return { ok: true, secret: result.secret };
+}
+
+export async function disableWebhookAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const id = z.uuid().safeParse(formData.get("endpointId"));
+  if (!id.success) return { message: "رابط غير معروف" };
+  const ok = await disableWebhookEndpoint(getPool(), auth.active.establishmentId, id.data);
+  refresh();
+  return ok ? { ok: true } : { message: "الرابط غير موجود" };
 }

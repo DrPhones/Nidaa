@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { IDEMPOTENCY_TTL_HOURS } from "./api-keys";
+import { signWebhook, webhookSecret } from "./webhooks";
 
 export const MAX_JOB_ATTEMPTS = 5;
 const LOCK_SECONDS = 60;
@@ -126,6 +127,129 @@ export async function clearOldTicketPii(pool: Pool, batch = 500): Promise<number
   await pool.query(
     `delete from push_subscriptions p using tickets t
      where p.ticket_id = t.id and (t.pii_cleared_at is not null or t.status in ('handed_over', 'cancelled'))`,
+  );
+  return rowCount ?? 0;
+}
+
+// ---- Webhooks ----
+
+/** Sends one webhook POST. Implementations must not follow redirects. */
+export interface WebhookSender {
+  post(url: string, body: string, headers: Record<string, string>): Promise<{ status: number }>;
+}
+
+export const WEBHOOK_MAX_ATTEMPTS = 8;
+/** Wait before attempt 2, 3, … (seconds): about 11 hours in total before giving up. */
+export const WEBHOOK_BACKOFF_SECONDS = [30, 120, 600, 1800, 3600, 10800, 21600];
+const WEBHOOK_LOCK_SECONDS = 60;
+
+type ClaimedDelivery = {
+  id: string;
+  endpoint_id: string;
+  event_type: string;
+  payload: unknown;
+  created_at: Date;
+  attempts: number;
+};
+
+/**
+ * Claims due webhook deliveries (FOR UPDATE SKIP LOCKED: parallel workers never
+ * send the same row at once), sends them outside any transaction, and records
+ * the result. A 2xx answer is a delivery; anything else is retried with
+ * backoff, then marked failed. At least once: receivers deduplicate on
+ * Nidaa-Event-Id.
+ */
+export async function deliverDueWebhooks(
+  pool: Pool,
+  sender: WebhookSender,
+  serverKey: Buffer,
+  limit = 20,
+  nowSeconds = () => Math.floor(Date.now() / 1000),
+): Promise<number> {
+  const { rows: due } = await pool.query<ClaimedDelivery>(
+    `update webhook_deliveries d set locked_until = now() + make_interval(secs => $2), attempts = d.attempts + 1
+     where d.id in (
+       select id from webhook_deliveries
+       where delivered_at is null and failed_at is null and next_attempt_at <= now()
+         and (locked_until is null or locked_until < now())
+       order by next_attempt_at
+       limit $1
+       for update skip locked
+     )
+     returning d.id, d.endpoint_id, d.event_type, d.payload, d.created_at, d.attempts`,
+    [limit, WEBHOOK_LOCK_SECONDS],
+  );
+  if (due.length === 0) return 0;
+  const { rows: endpoints } = await pool.query<{ id: string; url: string; secret_version: number; disabled_at: Date | null }>(
+    "select id, url, secret_version, disabled_at from webhook_endpoints where id = any($1::uuid[])",
+    [[...new Set(due.map((d) => d.endpoint_id))]],
+  );
+  const byId = new Map(endpoints.map((e) => [e.id, e]));
+
+  await Promise.all(
+    due.map(async (delivery) => {
+      const endpoint = byId.get(delivery.endpoint_id);
+      if (!endpoint || endpoint.disabled_at) {
+        await pool.query(
+          "update webhook_deliveries set failed_at = now(), locked_until = null, last_error = 'endpoint disabled' where id = $1",
+          [delivery.id],
+        );
+        return;
+      }
+      const body = JSON.stringify({
+        id: delivery.id,
+        type: delivery.event_type,
+        created_at: delivery.created_at.toISOString(),
+        data: delivery.payload,
+      });
+      const secret = webhookSecret(serverKey, endpoint.id, endpoint.secret_version);
+      let status: number | null = null;
+      let error: string | null = null;
+      try {
+        status = (
+          await sender.post(endpoint.url, body, {
+            "Content-Type": "application/json",
+            "User-Agent": "Nidaa-Webhooks/1",
+            "Nidaa-Event-Id": delivery.id,
+            "Nidaa-Event-Type": delivery.event_type,
+            "Nidaa-Signature": signWebhook(secret, nowSeconds(), body),
+          })
+        ).status;
+        if (status < 200 || status >= 300) error = `HTTP ${status}`;
+      } catch (e) {
+        error = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+      }
+      if (!error) {
+        await pool.query(
+          `update webhook_deliveries set delivered_at = now(), locked_until = null, last_status = $2, last_error = null
+           where id = $1`,
+          [delivery.id, status],
+        );
+      } else if (delivery.attempts >= WEBHOOK_MAX_ATTEMPTS) {
+        await pool.query(
+          `update webhook_deliveries set failed_at = now(), locked_until = null, last_status = $2, last_error = $3
+           where id = $1`,
+          [delivery.id, status, error],
+        );
+      } else {
+        const wait = WEBHOOK_BACKOFF_SECONDS[Math.min(delivery.attempts, WEBHOOK_BACKOFF_SECONDS.length) - 1];
+        await pool.query(
+          `update webhook_deliveries
+           set next_attempt_at = now() + make_interval(secs => $4), locked_until = null, last_status = $2, last_error = $3
+           where id = $1`,
+          [delivery.id, status, error, wait],
+        );
+      }
+    }),
+  );
+  return due.length;
+}
+
+/** Deletes settled webhook deliveries after 30 days. */
+export async function clearOldWebhookDeliveries(pool: Pool): Promise<number> {
+  const { rowCount } = await pool.query(
+    `delete from webhook_deliveries
+     where (delivered_at is not null or failed_at is not null) and created_at < now() - interval '30 days'`,
   );
   return rowCount ?? 0;
 }
