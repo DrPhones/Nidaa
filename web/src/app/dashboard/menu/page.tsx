@@ -15,6 +15,7 @@ import {
   updateItemAction,
   updateSectionAction,
 } from "./actions";
+import { ImportForm } from "./import-form";
 
 export const metadata: Metadata = { title: "المنيو | نداء" };
 
@@ -154,6 +155,13 @@ async function MenuEditor() {
           معاينة المنيو
         </Link>
       </header>
+
+      <details className="rounded-xl border border-zinc-200 bg-white p-4" open={sections.length === 0}>
+        <summary className="cursor-pointer font-semibold">استيراد المنيو من صورة</summary>
+        <div className="mt-3">
+          <ImportForm />
+        </div>
+      </details>
 
       {sections.map((section) => (
         <section key={section.id} className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4">

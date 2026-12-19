@@ -4,7 +4,15 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import type { ActionState } from "@/components/action-form";
 import { requireOwner } from "@/server/dal";
+import { ClaudeMenuExtractor } from "@/server/claude-menu-extractor";
 import { getPool } from "@/server/db/pool";
+import {
+  MAX_IMAGE_BYTES,
+  MAX_IMPORTS_PER_DAY,
+  MenuImportError,
+  detectImageType,
+  importMenuFromImage,
+} from "@/server/menu-import";
 import {
   createItem,
   createSection,
@@ -119,4 +127,47 @@ export async function toggleSoldOutAction(_: ActionState, formData: FormData): P
   const ok = await setItemSoldOut(getPool(), auth.active.establishmentId, id.data, formData.get("soldOut") === "1");
   refresh();
   return ok ? { ok: true } : { message: "الصنف غير موجود" };
+}
+
+const IMPORT_MESSAGES: Record<string, string> = {
+  daily_limit: `وصلت إلى حد ${MAX_IMPORTS_PER_DAY} استيرادات في اليوم. حاول غداً.`,
+  not_configured: "خدمة الاستيراد غير مفعّلة على الخادم بعد.",
+  refused: "تعذّر قراءة هذه الصورة. جرّب صورة أخرى للمنيو.",
+  unreadable: "لم نجد أصنافاً واضحة في الصورة. صوّر المنيو بوضوح أكثر.",
+  too_long: "المنيو طويل على صورة واحدة. صوّر كل صفحة على حدة.",
+  too_many_items: "عدد الأصناف كبير جداً. صوّر كل صفحة على حدة.",
+  busy: "الخدمة مشغولة الآن. حاول بعد دقيقة.",
+  unavailable: "الخدمة غير متاحة الآن. حاول بعد قليل.",
+  invalid_image: "تعذّر قراءة الصورة. جرّب صورة JPEG أو PNG أوضح.",
+};
+
+export async function importMenuAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const file = formData.get("photo");
+  if (!(file instanceof File) || file.size === 0) return { message: "اختر صورة المنيو" };
+  if (file.size > MAX_IMAGE_BYTES) return { message: "الصورة كبيرة. صغّرها أو صوّر جزءاً من المنيو." };
+  const data = Buffer.from(await file.arrayBuffer());
+  const mediaType = detectImageType(data);
+  if (!mediaType) return { message: "الملف ليس صورة JPEG أو PNG أو WebP." };
+
+  let extractor: ClaudeMenuExtractor;
+  try {
+    extractor = new ClaudeMenuExtractor();
+  } catch (error) {
+    if (error instanceof MenuImportError) return { message: IMPORT_MESSAGES[error.code] };
+    throw error;
+  }
+
+  const result = await importMenuFromImage(
+    getPool(),
+    { establishmentId: auth.active.establishmentId, userId: auth.userId },
+    { data, mediaType },
+    extractor,
+  );
+  refresh();
+  if (!result.ok) return { message: IMPORT_MESSAGES[result.reason] };
+  return {
+    ok: true,
+    message: `أُضيف ${result.items} صنفاً في ${result.sections} قسم كمسودات. راجع الأسعار ثم انشر.`,
+  };
 }
