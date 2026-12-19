@@ -257,14 +257,16 @@ export async function createItem(pool: Pool, establishmentId: string, input: Ite
   }
 }
 
+/** `actingUserId` is the signed-in owner; a price change is recorded in the audit log with them as the actor. */
 export async function updateItem(
   pool: Pool,
   establishmentId: string,
   itemId: string,
   input: ItemInput,
+  actingUserId: string,
 ): Promise<SaveItemResult> {
   try {
-    return await withDbContext(pool, { establishmentId }, async (client) => {
+    return await withDbContext(pool, { establishmentId, userId: actingUserId }, async (client) => {
       // Saving the form is the owner confirming the price, so the review flag clears.
       const res = await client.query(
         `update menu_items set section_id = $2, name_ar = $3, name_en = $4, description_ar = $5,

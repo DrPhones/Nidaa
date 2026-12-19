@@ -187,9 +187,17 @@ export function TicketLive({
       {status === "waiting" && (
         <div className="flex max-w-sm flex-col items-center gap-3">
           {push === "off" && (
-            <button onClick={enablePush} className="btn-primary">
-              نبّهني لما يجهز طلبي
-            </button>
+            <>
+              <button onClick={enablePush} className="btn-primary">
+                نبّهني لما يجهز طلبي
+              </button>
+              <p className="text-xs text-zinc-500">
+                للتنبيه بهذا الطلب فقط، ونحذفه بعد الاستلام.{" "}
+                <a href="/privacy" className="underline">
+                  الخصوصية
+                </a>
+              </p>
+            </>
           )}
           {push === "on" && <p className="text-sm text-emerald-700">التنبيهات مفعّلة. نرسل لك إشعاراً لما يجهز طلبك.</p>}
           {push === "denied" && (

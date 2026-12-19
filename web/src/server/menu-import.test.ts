@@ -138,6 +138,7 @@ describe("importMenuFromImages", () => {
       shop.establishmentId,
       biryani.id,
       itemInputSchema.parse({ sectionId: biryani.sectionId, nameAr: biryani.nameAr, price: biryani.price }),
+      shop.userId,
     );
     expect(await setItemPublished(app, shop.establishmentId, biryani.id, true)).toEqual({ ok: true });
   });

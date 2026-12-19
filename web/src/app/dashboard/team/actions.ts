@@ -15,7 +15,7 @@ export async function addStaffAction(_: ActionState, formData: FormData): Promis
     branchId: formData.get("branchId"),
   });
   if (!input.success) return { message: input.error.issues[0]?.message ?? "بيانات غير صحيحة" };
-  const result = await addStaff(getPool(), auth.active.establishmentId, input.data);
+  const result = await addStaff(getPool(), auth.active.establishmentId, input.data, auth.userId);
   refresh();
   if (result.ok) return { ok: true, message: `أُضيف ${input.data.email}. يدخل برمز يصله على هذا البريد.` };
   const messages = {

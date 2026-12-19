@@ -102,7 +102,7 @@ export async function updateItemAction(_: ActionState, formData: FormData): Prom
   const input = readItem(formData);
   if (!id.success) return { message: "صنف غير معروف" };
   if (!input.success) return { message: firstError(input.error) };
-  const result = await updateItem(getPool(), auth.active.establishmentId, id.data, input.data);
+  const result = await updateItem(getPool(), auth.active.establishmentId, id.data, input.data, auth.userId);
   refresh();
   if (result.ok) return { ok: true, message: "حُفظ" };
   return { message: result.reason === "section_not_found" ? "القسم غير موجود" : "الصنف غير موجود" };

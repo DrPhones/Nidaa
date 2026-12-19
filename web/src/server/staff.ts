@@ -29,11 +29,17 @@ export type AddStaffResult = { ok: true } | { ok: false; reason: "already_member
  * Gives an email address access to one branch. The person signs in with a
  * code sent to that address; nothing else is needed. Owners are not added here.
  */
-export async function addStaff(pool: Pool, establishmentId: string, input: StaffInput): Promise<AddStaffResult> {
+/** `actingUserId` is the signed-in owner; the audit log records them as the actor. */
+export async function addStaff(
+  pool: Pool,
+  establishmentId: string,
+  input: StaffInput,
+  actingUserId: string,
+): Promise<AddStaffResult> {
   const { rows } = await pool.query<{ id: string }>("select auth_upsert_user($1) as id", [input.email]);
   const userId = rows[0].id;
   try {
-    return await withDbContext(pool, { establishmentId }, async (client): Promise<AddStaffResult> => {
+    return await withDbContext(pool, { establishmentId, userId: actingUserId }, async (client): Promise<AddStaffResult> => {
       await client.query("select pg_advisory_xact_lock(hashtextextended('members:' || $1, 0))", [establishmentId]);
       const { rows: count } = await client.query<{ n: number }>("select count(*)::int as n from memberships");
       if (count[0].n >= MAX_MEMBERS) return { ok: false, reason: "too_many" };
@@ -73,7 +79,7 @@ export async function listStaff(pool: Pool, establishmentId: string): Promise<St
 /** Removes a manager or cashier; access ends on their next request. Owners cannot be removed here. */
 export async function removeStaff(pool: Pool, establishmentId: string, userId: string, actingUserId: string): Promise<boolean> {
   if (userId === actingUserId) return false;
-  return withDbContext(pool, { establishmentId }, async (client) => {
+  return withDbContext(pool, { establishmentId, userId: actingUserId }, async (client) => {
     const res = await client.query("delete from memberships where user_id = $1 and role <> 'owner'", [userId]);
     return res.rowCount === 1;
   });

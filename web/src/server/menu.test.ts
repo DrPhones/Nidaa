@@ -83,7 +83,7 @@ describe("menu management", () => {
     const sectionB = await createSection(app, shopB.id, { nameAr: "قسم", nameEn: null });
     const itemB = await createItem(app, shopB.id, item(sectionB));
     if (!itemB.ok) throw new Error("setup");
-    expect(await updateItem(app, shopA.id, itemB.id, item(sectionB, { price: "1" }))).toEqual({
+    expect(await updateItem(app, shopA.id, itemB.id, item(sectionB, { price: "1" }), randomUUID())).toEqual({
       ok: false,
       reason: "not_found",
     });
@@ -108,7 +108,7 @@ describe("menu management", () => {
     await owner.query("select set_config('app.establishment_id', $1, false)", [shopA.id]);
     await owner.query("update menu_items set price_needs_review = true where id = $1", [created.id]);
     expect(await setItemPublished(app, shopA.id, created.id, true)).toEqual({ ok: false, reason: "price_needs_review" });
-    await updateItem(app, shopA.id, created.id, item(sectionId, { price: "30" }));
+    await updateItem(app, shopA.id, created.id, item(sectionId, { price: "30" }), randomUUID());
     expect(await setItemPublished(app, shopA.id, created.id, true)).toEqual({ ok: true });
   });
 

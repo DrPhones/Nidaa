@@ -156,6 +156,16 @@ describe("rewards", () => {
     expect(results.filter((r) => !r.ok && r.reason === "not_enough_stamps")).toHaveLength(2);
     expect(await getCardByToken(app, shop.slug, token)).toMatchObject({ stamps: 1, rewardsAvailable: 0 });
     expect(await loyaltyStats(app, shop.establishmentId, 90)).toEqual({ cards: 1, activeCards: 1, redemptions: 2 });
+    // Each redemption is in the audit log with the cashier who did it.
+    const audit = await withTenant(app, shop.establishmentId, (c) =>
+      c.query<{ actor_user_id: string; reward: string }>(
+        "select actor_user_id, details->>'reward' as reward from audit_events where action = 'reward.redeemed'",
+      ),
+    );
+    expect(audit.rows).toEqual([
+      { actor_user_id: shop.userId, reward: "قهوة مجاناً" },
+      { actor_user_id: shop.userId, reward: "قهوة مجاناً" },
+    ]);
   });
 });
 

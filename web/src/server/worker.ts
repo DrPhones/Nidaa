@@ -100,7 +100,6 @@ async function ringTicket(pool: Pool, ticketId: string, pusher: Pusher): Promise
   }
 }
 
-/** Clears customer names and notes from tickets older than 30 days, in batches. */
 /** Deletes expired API idempotency records and finished rate-limit windows. */
 export async function clearExpiredApiRecords(pool: Pool): Promise<number> {
   const idempotency = await pool.query(
@@ -111,6 +110,10 @@ export async function clearExpiredApiRecords(pool: Pool): Promise<number> {
   return (idempotency.rowCount ?? 0) + (rate.rowCount ?? 0);
 }
 
+/**
+ * Clears customer names and notes from tickets older than 30 days, in batches,
+ * and deletes push subscriptions of closed or cleared tickets.
+ */
 export async function clearOldTicketPii(pool: Pool, batch = 500): Promise<number> {
   const { rowCount } = await pool.query(
     `with old as (

@@ -205,7 +205,7 @@ export type RedeemResult =
  * which SELECT ... FOR UPDATE would need.)
  */
 export async function redeemReward(pool: Pool, establishmentId: string, code: string, userId: string): Promise<RedeemResult> {
-  return withDbContext(pool, { establishmentId }, async (client): Promise<RedeemResult> => {
+  return withDbContext(pool, { establishmentId, userId }, async (client): Promise<RedeemResult> => {
     const { rows } = await client.query<{ id: string }>("select id from loyalty_cards where code = $1", [code]);
     const card = rows[0];
     if (!card) return { ok: false, reason: "card_not_found" };

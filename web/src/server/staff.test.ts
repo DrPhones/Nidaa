@@ -55,8 +55,8 @@ describe("staff", () => {
   it("gives a cashier access to one branch, and takes it away at once", async () => {
     const shop = await newShop();
     const email = `Cashier-${randomUUID()}@Example.com`;
-    expect(await addStaff(app, shop.establishmentId, staff(email, shop.branchId))).toEqual({ ok: true });
-    expect(await addStaff(app, shop.establishmentId, staff(email, shop.branchId))).toEqual({ ok: false, reason: "already_member" });
+    expect(await addStaff(app, shop.establishmentId, staff(email, shop.branchId), shop.ownerId)).toEqual({ ok: true });
+    expect(await addStaff(app, shop.establishmentId, staff(email, shop.branchId), shop.ownerId)).toEqual({ ok: false, reason: "already_member" });
 
     const listed = await listStaff(app, shop.establishmentId);
     expect(listed.map((m) => m.role)).toEqual(["owner", "cashier"]);
@@ -78,14 +78,14 @@ describe("staff", () => {
     const shop = await newShop();
     const other = await newShop();
     const email = `m-${randomUUID()}@example.com`;
-    await addStaff(app, shop.establishmentId, staff(email, shop.branchId, "branch_manager"));
+    await addStaff(app, shop.establishmentId, staff(email, shop.branchId, "branch_manager"), shop.ownerId);
     const managerId = await userId(email);
 
     expect(await removeStaff(app, shop.establishmentId, shop.ownerId, managerId)).toBe(false);
     expect(await removeStaff(app, shop.establishmentId, managerId, managerId)).toBe(false);
     expect(await removeStaff(app, other.establishmentId, managerId, other.ownerId)).toBe(false);
     expect((await listStaff(app, shop.establishmentId)).length).toBe(2);
-    expect(await addStaff(app, other.establishmentId, staff(`x-${randomUUID()}@example.com`, shop.branchId))).toEqual({
+    expect(await addStaff(app, other.establishmentId, staff(`x-${randomUUID()}@example.com`, shop.branchId), other.ownerId)).toEqual({
       ok: false,
       reason: "branch_not_found",
     });

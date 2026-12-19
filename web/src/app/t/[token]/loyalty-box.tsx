@@ -86,9 +86,17 @@ export function LoyaltyBox({
           </a>
         </>
       ) : (
-        <button onClick={() => link(null)} disabled={state === "working"} className="btn-secondary">
-          اجمع الأختام (مجاناً، بدون رقم جوال)
-        </button>
+        <>
+          <button onClick={() => link(null)} disabled={state === "working"} className="btn-secondary">
+            اجمع الأختام (مجاناً، بدون رقم جوال)
+          </button>
+          <p className="text-xs text-zinc-500">
+            بلا اسم ولا رقم، تُحفظ في هذا المتصفح، وتحذفها متى شئت.{" "}
+            <a href="/privacy" className="underline">
+              الخصوصية
+            </a>
+          </p>
+        </>
       )}
       {state === "error" && (
         <p role="alert" className="text-sm text-red-700">
