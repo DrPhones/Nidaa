@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { listBranches } from "@/server/establishments";
+import { loyaltyStats } from "@/server/loyalty";
 import { getGoogleReviewUrl, listRecentRatings } from "@/server/ratings";
 import { getReport } from "@/server/reports";
 import { BarChart } from "./bar-chart";
@@ -33,10 +34,11 @@ async function Reports({ searchParams }: { searchParams: Promise<{ branch?: stri
   const establishmentId = auth.active.establishmentId;
   const branches = await listBranches(pool, establishmentId);
   const current = branches.find((b) => b.id === branch);
-  const [report, ratings, googleUrl] = await Promise.all([
+  const [report, ratings, googleUrl, loyalty] = await Promise.all([
     getReport(pool, establishmentId, { branchId: current?.id }),
     listRecentRatings(pool, establishmentId, 20),
     getGoogleReviewUrl(pool, establishmentId),
+    loyaltyStats(pool, establishmentId, 90),
   ]);
   const tab = (id: string | undefined, name: string) => (
     <Link
@@ -68,6 +70,12 @@ async function Reports({ searchParams }: { searchParams: Promise<{ branch?: stri
           value={report.ratings.average === null ? "—" : report.ratings.average.toFixed(1)}
           hint={`${report.ratings.count} تقييم`}
         />
+      </section>
+
+      <section className="grid gap-3 sm:grid-cols-3">
+        <Stat label="بطاقات الأختام" value={String(loyalty.cards)} hint="كل الفروع" />
+        <Stat label="بطاقات نشطة" value={String(loyalty.activeCards)} hint="خُتمت آخر 90 يوماً" />
+        <Stat label="مكافآت صُرفت" value={String(loyalty.redemptions)} hint="آخر 90 يوماً" />
       </section>
 
       <section className="grid gap-6 rounded-xl border border-zinc-200 bg-white p-4 md:grid-cols-2">

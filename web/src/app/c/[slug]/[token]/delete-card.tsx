@@ -1,0 +1,47 @@
+"use client";
+
+import { useState } from "react";
+
+/** The customer deletes their card; their browser forgets it too. */
+export function DeleteCard({ slug, token }: { slug: string; token: string }) {
+  const [state, setState] = useState<"idle" | "confirm" | "deleted" | "error">("idle");
+  if (state === "deleted") return <p className="text-sm text-zinc-600">حُذفت بطاقتك وسجلها.</p>;
+  if (state === "confirm") {
+    return (
+      <div className="flex flex-col items-center gap-2">
+        <p className="text-sm">تُحذف البطاقة وأختامها نهائياً. متأكد؟</p>
+        <div className="flex gap-2">
+          <button
+            className="btn-danger"
+            onClick={async () => {
+              const response = await fetch(`/api/c/${slug}/${token}/delete`, { method: "POST" });
+              if (response.ok) {
+                localStorage.removeItem(`nidaa_card:${slug}`);
+                setState("deleted");
+              } else {
+                setState("error");
+              }
+            }}
+          >
+            نعم، احذف
+          </button>
+          <button className="btn-secondary" onClick={() => setState("idle")}>
+            تراجع
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <button className="btn-link text-red-700" onClick={() => setState("confirm")}>
+        حذف بطاقتي وبياناتها
+      </button>
+      {state === "error" && (
+        <p role="alert" className="text-sm text-red-700">
+          تعذّر الحذف، حاول مرة أخرى.
+        </p>
+      )}
+    </div>
+  );
+}

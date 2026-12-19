@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getPool } from "@/server/db/pool";
 import { getCustomerTicket } from "@/server/tickets";
+import { LoyaltyBox } from "./loyalty-box";
 import { TicketLive } from "./ticket-live";
 
 export const metadata: Metadata = { title: "طلبك", robots: { index: false, follow: false } };
@@ -26,6 +27,11 @@ async function Ticket({ params }: { params: Promise<{ token: string }> }) {
         initialRating={{ canRate: ticket.canRate, rated: ticket.rated, googleReviewUrl: ticket.googleReviewUrl }}
         vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? null}
       />
+      {ticket.loyalty && ticket.status !== "cancelled" && (
+        <div className="flex justify-center px-6 pb-4">
+          <LoyaltyBox token={token} slug={ticket.establishmentSlug} program={ticket.loyalty} />
+        </div>
+      )}
       <footer className="p-4 text-center">
         <Link href={`/m/${ticket.establishmentSlug}`} className="btn-link">
           تصفّح المنيو

@@ -211,6 +211,7 @@ describe("customer page", () => {
       canRate: false,
       rated: false,
       googleReviewUrl: null,
+      loyalty: null,
     });
     expect(await getCustomerTicket(app, "A".repeat(22))).toBeNull();
     expect(await getCustomerTicket(app, "short")).toBeNull();
