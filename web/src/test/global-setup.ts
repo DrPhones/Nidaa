@@ -7,6 +7,7 @@ declare module "vitest" {
   export interface ProvidedContext {
     ownerDatabaseUrl: string;
     appDatabaseUrl: string;
+    workerDatabaseUrl: string;
   }
 }
 
@@ -27,8 +28,13 @@ export default async function setup(project: TestProject): Promise<() => Promise
 
   const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
-  const { rowCount } = await admin.query("select 1 from pg_roles where rolname = 'nidaa_app'");
-  if (rowCount === 0) await admin.query("create role nidaa_app nologin nosuperuser nobypassrls");
+  for (const base of ["nidaa_app", "nidaa_worker"]) {
+    const { rowCount } = await admin.query("select 1 from pg_roles where rolname = $1", [base]);
+    if (rowCount === 0) await admin.query(`create role ${base} nologin nosuperuser nobypassrls`);
+  }
+  const workerPassword = randomBytes(24).toString("hex");
+  await ensureRole(admin, "nidaa_test_worker", workerPassword, "nosuperuser nobypassrls nocreatedb nocreaterole inherit");
+  await admin.query("grant nidaa_worker to nidaa_test_worker");
   await ensureRole(admin, "nidaa_test_owner", ownerPassword, "nosuperuser nobypassrls nocreaterole");
   await ensureRole(admin, "nidaa_test_app", appPassword, "nosuperuser nobypassrls nocreatedb nocreaterole inherit");
   await admin.query("grant nidaa_app to nidaa_test_app");
@@ -36,6 +42,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
 
   const ownerDatabaseUrl = withCredentials(adminUrl, "nidaa_test_owner", ownerPassword, databaseName);
   const appDatabaseUrl = withCredentials(adminUrl, "nidaa_test_app", appPassword, databaseName);
+  const workerDatabaseUrl = withCredentials(adminUrl, "nidaa_test_worker", workerPassword, databaseName);
 
   const owner = new Client({ connectionString: ownerDatabaseUrl });
   await owner.connect();
@@ -47,6 +54,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
 
   project.provide("ownerDatabaseUrl", ownerDatabaseUrl);
   project.provide("appDatabaseUrl", appDatabaseUrl);
+  project.provide("workerDatabaseUrl", workerDatabaseUrl);
 
   return async () => {
     await admin.query(`drop database if exists ${databaseName} with (force)`);

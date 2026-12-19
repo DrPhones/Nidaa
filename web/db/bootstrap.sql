@@ -1,11 +1,13 @@
 -- Run once per PostgreSQL cluster, as an administrator, before the first migration:
 --
 --   psql "$ADMIN_DATABASE_URL" \
---     -v owner_password="..." -v app_password="..." -f db/bootstrap.sql
+--     -v owner_password="..." -v app_password="..." -v worker_password="..." -f db/bootstrap.sql
 --
 -- nidaa_owner owns the database and runs migrations (MIGRATION_DATABASE_URL).
 -- nidaa_app is the role the web app connects as (DATABASE_URL): it owns nothing,
 -- cannot bypass row level security, and only gets the grants the migrations give it.
+-- nidaa_worker is the background worker's role (WORKER_DATABASE_URL), limited by
+-- its own policies to jobs, ticket status and push subscriptions.
 -- Neither role is a superuser. Passwords come from psql variables, never from this file.
 
 select format(
@@ -18,6 +20,12 @@ select format(
   'create role nidaa_app login password %L nosuperuser nobypassrls nocreatedb nocreaterole noinherit',
   :'app_password')
 where not exists (select from pg_roles where rolname = 'nidaa_app')
+\gexec
+
+select format(
+  'create role nidaa_worker login password %L nosuperuser nobypassrls nocreatedb nocreaterole noinherit',
+  :'worker_password')
+where not exists (select from pg_roles where rolname = 'nidaa_worker')
 \gexec
 
 select 'create database nidaa owner nidaa_owner'

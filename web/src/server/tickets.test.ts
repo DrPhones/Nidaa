@@ -1,0 +1,352 @@
+import { randomUUID } from "node:crypto";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { withTenant } from "./db/tenant";
+import {
+  RING_SCHEDULE_MINUTES,
+  addPushSubscription,
+  cancelTicket,
+  createScreen,
+  createTicket,
+  getCustomerTicket,
+  getScreenView,
+  listTodayTickets,
+  markHandedOver,
+  markReady,
+  markReadyFromScreen,
+  markSeenByCustomer,
+  revokeScreen,
+  ticketInputSchema,
+} from "./tickets";
+import { clearOldTicketPii, processDueJobs, type PushMessage, type PushTarget, type Pusher } from "./worker";
+
+let app: Pool;
+let worker: Pool;
+let owner: Client;
+
+type Shop = { establishmentId: string; branchId: string; otherBranchId: string };
+
+async function newShop(): Promise<Shop> {
+  const establishmentId = randomUUID();
+  return withTenant(app, establishmentId, async (c) => {
+    await c.query("insert into establishments (id, name, slug) values ($1, 'مطعم', $2)", [
+      establishmentId,
+      `t-${establishmentId.slice(0, 8)}`,
+    ]);
+    const b1 = await c.query<{ id: string }>("insert into branches (establishment_id, name) values ($1, 'النهضة') returning id", [
+      establishmentId,
+    ]);
+    const b2 = await c.query<{ id: string }>("insert into branches (establishment_id, name) values ($1, 'العليا') returning id", [
+      establishmentId,
+    ]);
+    return { establishmentId, branchId: b1.rows[0].id, otherBranchId: b2.rows[0].id };
+  });
+}
+
+const input = (branchId: string, number: string, extra: Record<string, unknown> = {}) =>
+  ticketInputSchema.parse({ branchId, number, ...extra });
+
+async function ticket(shop: Shop, number: string) {
+  const r = await createTicket(app, shop.establishmentId, input(shop.branchId, number, { customerName: "محمد" }), "dashboard");
+  if (!r.ok) throw new Error(r.reason);
+  return r.ticket;
+}
+
+async function jobsFor(establishmentId: string, ticketId: string) {
+  const { rows } = await withTenant(app, establishmentId, (c) =>
+    c.query<{ minutes: number; done: boolean }>(
+      `select round(extract(epoch from run_at - created_at) / 60)::int as minutes, done_at is not null as done
+       from jobs where ticket_id = $1 order by run_at`,
+      [ticketId],
+    ),
+  );
+  return rows;
+}
+
+class RecordingPusher implements Pusher {
+  sent: { target: PushTarget; message: PushMessage; topic: string }[] = [];
+  constructor(private readonly outcome: (t: PushTarget) => "sent" | "gone" | "fail" = () => "sent") {}
+  async send(target: PushTarget, message: PushMessage, topic: string) {
+    const o = this.outcome(target);
+    if (o === "fail") throw new Error("push service down");
+    this.sent.push({ target, message, topic });
+    return o;
+  }
+}
+
+const sub = (n: number) => ({
+  endpoint: `https://push.example.com/send/${n}-${randomUUID()}`,
+  keys: { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth: "tBHItJI5svbpez7KI4CCXg" },
+});
+
+/** Makes all of a ticket's queued rings due now (instead of waiting minutes). */
+async function makeJobsDue(establishmentId: string, ticketId: string) {
+  await withTenant(app, establishmentId, (c) => c.query("update jobs set run_at = now() where ticket_id = $1", [ticketId]));
+}
+
+beforeAll(async () => {
+  app = new Pool({ connectionString: inject("appDatabaseUrl"), max: 4 });
+  worker = new Pool({ connectionString: inject("workerDatabaseUrl"), max: 4 });
+  owner = new Client({ connectionString: inject("ownerDatabaseUrl") });
+  await owner.connect();
+});
+
+afterAll(async () => {
+  await Promise.all([app.end(), worker.end(), owner.end()]);
+});
+
+describe("tickets", () => {
+  it("allows one live ticket per number per branch per day", async () => {
+    const shop = await newShop();
+    await ticket(shop, "101");
+    expect(await createTicket(app, shop.establishmentId, input(shop.branchId, "101"), "dashboard")).toEqual({
+      ok: false,
+      reason: "number_taken",
+    });
+    // Another branch may use the same number.
+    expect((await createTicket(app, shop.establishmentId, input(shop.otherBranchId, "101"), "dashboard")).ok).toBe(true);
+  });
+
+  it("frees the number when the ticket is cancelled", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "7");
+    await cancelTicket(app, shop.establishmentId, t.id);
+    expect((await createTicket(app, shop.establishmentId, input(shop.branchId, "7"), "dashboard")).ok).toBe(true);
+  });
+
+  it("refuses another establishment's branch", async () => {
+    const a = await newShop();
+    const b = await newShop();
+    expect(await createTicket(app, a.establishmentId, input(b.branchId, "1"), "dashboard")).toEqual({
+      ok: false,
+      reason: "branch_not_found",
+    });
+  });
+
+  it("queues one ring and the re-rings when ready, and nothing more on a second ready", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "5");
+    expect(await markReady(app, shop.establishmentId, t.id)).toMatchObject({ ok: true, changed: true });
+    expect(await markReady(app, shop.establishmentId, t.id)).toMatchObject({ ok: true, changed: false });
+    expect((await jobsFor(shop.establishmentId, t.id)).map((j) => j.minutes)).toEqual(RING_SCHEDULE_MINUTES);
+  });
+
+  it("queues rings only once even when ready is pressed twice at the same moment", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "6");
+    const results = await Promise.all([markReady(app, shop.establishmentId, t.id), markReady(app, shop.establishmentId, t.id)]);
+    expect(results.filter((r) => r.ok && r.changed)).toHaveLength(1);
+    expect(await jobsFor(shop.establishmentId, t.id)).toHaveLength(RING_SCHEDULE_MINUTES.length);
+  });
+
+  it("only moves forward", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "8");
+    await markReady(app, shop.establishmentId, t.id);
+    await markHandedOver(app, shop.establishmentId, t.id);
+    expect(await cancelTicket(app, shop.establishmentId, t.id)).toEqual({ ok: false, reason: "invalid_state" });
+    expect((await markReady(app, shop.establishmentId, t.id)).ok).toBe(true); // already past ready: no-op
+    const c = await ticket(shop, "9");
+    await cancelTicket(app, shop.establishmentId, c.id);
+    expect(await markReady(app, shop.establishmentId, c.id)).toEqual({ ok: false, reason: "invalid_state" });
+    expect(await markHandedOver(app, shop.establishmentId, c.id)).toEqual({ ok: false, reason: "invalid_state" });
+  });
+
+  it("also enforces the order in the database itself", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "10");
+    const code = await withTenant(app, shop.establishmentId, (c) =>
+      c.query("update tickets set status = 'handed_over' where id = $1", [t.id]).then(
+        () => undefined,
+        (e: { code: string }) => e.code,
+      ),
+    );
+    expect(code).toBe("23514");
+  });
+
+  it("keeps a staff member's branch limit when a branch is given", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "11");
+    expect(await markReady(app, shop.establishmentId, t.id, shop.otherBranchId)).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  it("lists today's tickets for one branch, active first", async () => {
+    const shop = await newShop();
+    const a = await ticket(shop, "1");
+    const b = await ticket(shop, "2");
+    await markReady(app, shop.establishmentId, a.id);
+    await markHandedOver(app, shop.establishmentId, a.id);
+    const list = await listTodayTickets(app, shop.establishmentId, shop.branchId);
+    expect(list.map((t) => [t.number, t.status])).toEqual([
+      ["2", "waiting"],
+      ["1", "handed_over"],
+    ]);
+    expect(b.publicToken).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  });
+});
+
+describe("customer page", () => {
+  it("shows only number, status and shop through the token, and nothing for a wrong token", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "42");
+    const view = await getCustomerTicket(app, t.publicToken);
+    expect(view).toEqual({ number: "42", status: "waiting", establishmentName: "مطعم", establishmentSlug: expect.any(String), branchName: "النهضة" });
+    expect(await getCustomerTicket(app, "A".repeat(22))).toBeNull();
+    expect(await getCustomerTicket(app, "short")).toBeNull();
+  });
+
+  it("the token lookup exposes no other ticket", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "50");
+    await ticket(shop, "51");
+    const client = await app.connect();
+    try {
+      await client.query("begin");
+      await client.query("select set_config('app.lookup_ticket_token', $1, true)", [t.publicToken]);
+      const { rows } = await client.query("select number from tickets");
+      const subs = await client.query("select 1 from push_subscriptions");
+      await client.query("rollback");
+      expect(rows).toEqual([{ number: "50" }]);
+      expect(subs.rowCount).toBe(0);
+    } finally {
+      client.release();
+    }
+  });
+
+  it("stops re-rings once the customer has seen the ready page", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "60");
+    expect(await addPushSubscription(app, t.publicToken, sub(1))).toEqual({ ok: true });
+    await markReady(app, shop.establishmentId, t.id);
+    await withTenant(app, shop.establishmentId, (c) =>
+      c.query("update jobs set run_at = now() where ticket_id = $1 and run_at <= now() + interval '10 seconds'", [t.id]),
+    );
+    const pusher = new RecordingPusher();
+    await processDueJobs(worker, pusher);
+    expect(pusher.sent).toHaveLength(1);
+    expect(pusher.sent[0].message.title).toContain("60");
+
+    expect(await markSeenByCustomer(app, t.publicToken)).toBe(true);
+    await makeJobsDue(shop.establishmentId, t.id);
+    await processDueJobs(worker, pusher);
+    expect(pusher.sent).toHaveLength(1); // re-rings ran but sent nothing
+    expect((await jobsFor(shop.establishmentId, t.id)).every((j) => j.done)).toBe(true);
+  });
+
+  it("limits subscriptions and refuses them after the order is collected", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "61");
+    for (let i = 0; i < 5; i++) expect(await addPushSubscription(app, t.publicToken, sub(i))).toEqual({ ok: true });
+    expect(await addPushSubscription(app, t.publicToken, sub(9))).toEqual({ ok: false, reason: "too_many" });
+    const u = await ticket(shop, "62");
+    await markReady(app, shop.establishmentId, u.id);
+    await markHandedOver(app, shop.establishmentId, u.id);
+    expect(await addPushSubscription(app, u.publicToken, sub(1))).toEqual({ ok: false, reason: "closed" });
+  });
+});
+
+describe("worker", () => {
+  it("rings every device, drops subscriptions the push service says are gone, and uses a per-ticket topic", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "70");
+    const keep = sub(1);
+    const gone = sub(2);
+    await addPushSubscription(app, t.publicToken, keep);
+    await addPushSubscription(app, t.publicToken, gone);
+    await markReady(app, shop.establishmentId, t.id);
+    const pusher = new RecordingPusher((target) => (target.endpoint === gone.endpoint ? "gone" : "sent"));
+    await processDueJobs(worker, pusher);
+    expect(pusher.sent.map((s) => s.topic)).toEqual([t.id.replaceAll("-", ""), t.id.replaceAll("-", "")]);
+    const { rows } = await withTenant(app, shop.establishmentId, (c) =>
+      c.query<{ endpoint: string }>("select endpoint from push_subscriptions where ticket_id = $1", [t.id]),
+    );
+    expect(rows.map((r) => r.endpoint)).toEqual([keep.endpoint]);
+  });
+
+  it("retries a failed ring later instead of dropping it", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "71");
+    await addPushSubscription(app, t.publicToken, sub(1));
+    await markReady(app, shop.establishmentId, t.id);
+    await processDueJobs(worker, new RecordingPusher(() => "fail"));
+    const { rows } = await withTenant(app, shop.establishmentId, (c) =>
+      c.query<{ attempts: number; done: boolean; err: string }>(
+        "select attempts, done_at is not null as done, last_error as err from jobs where ticket_id = $1 order by run_at limit 1",
+        [t.id],
+      ),
+    );
+    expect(rows[0]).toMatchObject({ attempts: 1, done: false });
+    expect(rows[0].err).toContain("push failed");
+  });
+
+  it("never hands the same job to two workers", async () => {
+    const shop = await newShop();
+    const tickets = await Promise.all(["80", "81", "82", "83"].map((n) => ticket(shop, n)));
+    for (const t of tickets) {
+      await addPushSubscription(app, t.publicToken, sub(1));
+      await markReady(app, shop.establishmentId, t.id);
+    }
+    const a = new RecordingPusher();
+    const b = new RecordingPusher();
+    await Promise.all([processDueJobs(worker, a, 2), processDueJobs(worker, b, 2), processDueJobs(worker, a, 2)]);
+    const topics = [...a.sent, ...b.sent].map((s) => s.topic);
+    expect(new Set(topics).size).toBe(topics.length);
+  });
+
+  it("clears customer names after 30 days", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "90");
+    await owner.query("select set_config('app.establishment_id', $1, false)", [shop.establishmentId]);
+    await owner.query("update tickets set created_at = now() - interval '31 days' where id = $1", [t.id]);
+    expect(await clearOldTicketPii(worker)).toBeGreaterThanOrEqual(1);
+    const { rows } = await withTenant(app, shop.establishmentId, (c) =>
+      c.query("select customer_name, note, pii_cleared_at is not null as cleared from tickets where id = $1", [t.id]),
+    );
+    expect(rows[0]).toEqual({ customer_name: null, note: null, cleared: true });
+  });
+
+  it("the worker role cannot touch menus or users", async () => {
+    const menu = await worker.query("select count(*)::int as n from menu_items").then(
+      () => "allowed",
+      (e: { code: string }) => e.code,
+    );
+    const users = await worker.query("select 1 from app_users").then(
+      () => "allowed",
+      (e: { code: string }) => e.code,
+    );
+    expect([menu, users]).toEqual(["42501", "42501"]);
+  });
+});
+
+describe("screens", () => {
+  it("shows a branch's live tickets, hides names on the waiting screen, and stops working when revoked", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "100");
+    await createTicket(app, shop.establishmentId, input(shop.otherBranchId, "200"), "dashboard");
+    const kitchen = await createScreen(app, shop.establishmentId, { branchId: shop.branchId, kind: "kitchen", name: "المطبخ" });
+    const waiting = await createScreen(app, shop.establishmentId, { branchId: shop.branchId, kind: "waiting", name: "الصالة" });
+    if (!kitchen.ok || !waiting.ok) throw new Error("setup");
+
+    const k = await getScreenView(app, kitchen.token);
+    expect(k?.tickets.map((x) => [x.number, x.customerName])).toEqual([["100", "محمد"]]);
+    const w = await getScreenView(app, waiting.token);
+    expect(w?.tickets.map((x) => [x.number, x.customerName])).toEqual([["100", null]]);
+
+    expect(await markReadyFromScreen(app, waiting.token, t.id)).toEqual({ ok: false, reason: "forbidden" });
+    expect(await markReadyFromScreen(app, kitchen.token, t.id)).toMatchObject({ ok: true, changed: true });
+
+    const screens = await withTenant(app, shop.establishmentId, (c) =>
+      c.query<{ id: string }>("select id from screens where kind = 'kitchen'"),
+    );
+    await revokeScreen(app, shop.establishmentId, screens.rows[0].id);
+    expect(await getScreenView(app, kitchen.token)).toBeNull();
+  });
+
+  it("a kitchen screen cannot act on another branch's ticket", async () => {
+    const shop = await newShop();
+    const other = await createTicket(app, shop.establishmentId, input(shop.otherBranchId, "300"), "dashboard");
+    const kitchen = await createScreen(app, shop.establishmentId, { branchId: shop.branchId, kind: "kitchen", name: "مطبخ" });
+    if (!other.ok || !kitchen.ok) throw new Error("setup");
+    expect(await markReadyFromScreen(app, kitchen.token, other.ticket.id)).toEqual({ ok: false, reason: "not_found" });
+  });
+});

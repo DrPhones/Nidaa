@@ -15,7 +15,21 @@ export type DbContext = {
   userId?: string;
   /** Anonymous visitors: exposes that establishment's published menu only. */
   publicSlug?: string;
+  /**
+   * Resolves one row by an unguessable token before the establishment is
+   * known (customer ticket link, display screen, API key). Call `enterTenant`
+   * with the establishment id read from that row to continue.
+   */
+  lookup?: { ticketToken?: string; screenTokenHash?: Buffer; apiKeyHash?: Buffer };
 };
+
+const ticketTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
+
+function hashHex(value: Buffer | undefined): string {
+  if (value === undefined) return "";
+  if (value.length !== 32) throw new Error("lookup hash must be 32 bytes");
+  return value.toString("hex");
+}
 
 const slugSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{2,39}$/);
 
@@ -36,6 +50,10 @@ export async function withDbContext<T>(
   const establishmentId = context.establishmentId === undefined ? "" : idSchema.parse(context.establishmentId);
   const userId = context.userId === undefined ? "" : idSchema.parse(context.userId);
   const publicSlug = context.publicSlug === undefined ? "" : slugSchema.parse(context.publicSlug);
+  const ticketToken =
+    context.lookup?.ticketToken === undefined ? "" : ticketTokenSchema.parse(context.lookup.ticketToken);
+  const screenHash = hashHex(context.lookup?.screenTokenHash);
+  const apiKeyHash = hashHex(context.lookup?.apiKeyHash);
   const client = await pool.connect();
   let brokenConnection: Error | undefined;
   try {
@@ -43,8 +61,11 @@ export async function withDbContext<T>(
     await client.query(
       `select set_config('app.establishment_id', $1, true),
               set_config('app.user_id', $2, true),
-              set_config('app.public_slug', $3, true)`,
-      [establishmentId, userId, publicSlug],
+              set_config('app.public_slug', $3, true),
+              set_config('app.lookup_ticket_token', $4, true),
+              set_config('app.lookup_screen_token_hash', $5, true),
+              set_config('app.lookup_api_key_hash', $6, true)`,
+      [establishmentId, userId, publicSlug, ticketToken, screenHash, apiKeyHash],
     );
     const result = await work(client);
     await client.query("commit");
@@ -60,6 +81,14 @@ export async function withDbContext<T>(
   } finally {
     client.release(brokenConnection);
   }
+}
+
+/**
+ * Inside a `lookup` transaction: switches to the establishment read from the
+ * looked-up row (never from the request) for the rest of the transaction.
+ */
+export async function enterTenant(client: PoolClient, establishmentId: string): Promise<void> {
+  await client.query("select set_config('app.establishment_id', $1, true)", [idSchema.parse(establishmentId)]);
 }
 
 /** Runs `work` in one transaction scoped to a single establishment. */
