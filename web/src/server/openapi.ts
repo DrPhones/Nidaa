@@ -1,0 +1,276 @@
+import { API_RATE_LIMIT_PER_MINUTE, IDEMPOTENCY_TTL_HOURS } from "./api-keys";
+
+const error = (description: string) => ({
+  description,
+  content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+});
+
+const ticketResponse = (description: string) => ({
+  description,
+  content: { "application/json": { schema: { $ref: "#/components/schemas/Ticket" } } },
+});
+
+const transitionResponse = {
+  description: "The ticket after the change. `changed` is false when it was already in that state.",
+  content: { "application/json": { schema: { $ref: "#/components/schemas/TicketChange" } } },
+};
+
+const common = {
+  "401": error("Missing or invalid API key. The same answer for every bad key."),
+  "429": {
+    description: `More than ${API_RATE_LIMIT_PER_MINUTE} requests in the current minute.`,
+    headers: { "Retry-After": { description: "Seconds until the next window.", schema: { type: "integer" } } },
+    content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+  },
+  "500": error("Unexpected error. The message carries a request id to give to support."),
+};
+
+const ticketIdParam = {
+  name: "id",
+  in: "path",
+  required: true,
+  description: "Ticket id returned when the ticket was created.",
+  schema: { type: "string", format: "uuid" },
+};
+
+/** OpenAPI 3.1 description of the POS API, served at /api/v1/openapi.json. */
+export const openApiDocument = {
+  openapi: "3.1.0",
+  info: {
+    title: "Nidaa POS API",
+    version: "1.0.0",
+    description: [
+      "Create a ticket when the order is placed, then mark it ready: the customer's phone rings.",
+      "",
+      "**Authentication.** Every request sends `Authorization: Bearer <key>`. The owner creates keys in the dashboard",
+      "(API keys page); a key is shown once. A key is either limited to one branch or covers every branch, and is",
+      "either live (`nd_live_…`) or test (`nd_test_…`). Test keys create test tickets: they never ring a phone, never",
+      "show on the shop's screens, use their own order numbers, and cannot see or change live tickets.",
+      "",
+      `**Rate limit.** ${API_RATE_LIMIT_PER_MINUTE} requests per key per minute. Responses carry RateLimit-Limit,`,
+      "RateLimit-Remaining and RateLimit-Reset; a 429 carries Retry-After in seconds.",
+      "",
+      "**Retries.** Send an `Idempotency-Key` header (for example your own order id) when creating a ticket. A retry",
+      `with the same key within ${IDEMPOTENCY_TTL_HOURS} hours returns the first response (with Idempotent-Replayed:`,
+      "true) instead of creating a second ticket. Status changes are safe to repeat as they are.",
+      "",
+      "**Errors.** Every error has the body `{ \"error\": { \"code\", \"message\", \"fields\"? } }`. Invalid input is a 400",
+      "that names each field.",
+    ].join("\n"),
+  },
+  servers: [{ url: "/api/v1" }],
+  security: [{ bearerAuth: [] }],
+  paths: {
+    "/branches": {
+      get: {
+        operationId: "listBranches",
+        summary: "Branches this key may use",
+        responses: {
+          "200": {
+            description: "The key's branch, or every branch for an establishment-wide key.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["data"],
+                  properties: { data: { type: "array", items: { $ref: "#/components/schemas/Branch" } } },
+                },
+              },
+            },
+          },
+          ...common,
+        },
+      },
+    },
+    "/tickets": {
+      post: {
+        operationId: "createTicket",
+        summary: "Create a ticket",
+        parameters: [
+          {
+            name: "Idempotency-Key",
+            in: "header",
+            required: false,
+            description: "1 to 200 visible ASCII characters. Recommended: a retry never creates a second ticket.",
+            schema: { type: "string", maxLength: 200 },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: { $ref: "#/components/schemas/NewTicket" } } },
+        },
+        responses: {
+          "201": ticketResponse("Created, or the first response replayed for a repeated Idempotency-Key."),
+          "400": error("Invalid input; `fields` names each problem. Also: branch_id missing for a multi-branch key."),
+          "403": error("The key is limited to another branch."),
+          "409": error("This order number is already in use today in this branch."),
+          "422": error("The Idempotency-Key was already used with a different request."),
+          ...common,
+        },
+      },
+    },
+    "/tickets/{id}": {
+      get: {
+        operationId: "getTicket",
+        summary: "Get a ticket",
+        parameters: [ticketIdParam],
+        responses: { "200": ticketResponse("The ticket."), "404": error("No such ticket for this key."), ...common },
+      },
+    },
+    "/tickets/{id}/ready": {
+      post: {
+        operationId: "markReady",
+        summary: "Mark ready: the customer's phone rings",
+        parameters: [ticketIdParam],
+        responses: {
+          "200": transitionResponse,
+          "404": error("No such ticket for this key."),
+          "409": error("The ticket was cancelled."),
+          ...common,
+        },
+      },
+    },
+    "/tickets/{id}/handed-over": {
+      post: {
+        operationId: "markHandedOver",
+        summary: "The customer collected the order",
+        parameters: [ticketIdParam],
+        responses: {
+          "200": transitionResponse,
+          "404": error("No such ticket for this key."),
+          "409": error("The ticket was cancelled."),
+          ...common,
+        },
+      },
+    },
+    "/tickets/{id}/cancel": {
+      post: {
+        operationId: "cancelTicket",
+        summary: "Cancel a ticket",
+        parameters: [ticketIdParam],
+        responses: {
+          "200": transitionResponse,
+          "404": error("No such ticket for this key."),
+          "409": error("The order was already handed over."),
+          ...common,
+        },
+      },
+    },
+    "/tickets/ready-by-number": {
+      post: {
+        operationId: "markReadyByNumber",
+        summary: "Mark today's ticket with this order number ready",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                additionalProperties: false,
+                required: ["number"],
+                properties: {
+                  branch_id: { type: "string", format: "uuid", description: "Required for a multi-branch key." },
+                  number: { $ref: "#/components/schemas/OrderNumber" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": transitionResponse,
+          "400": error("Invalid input."),
+          "403": error("The key is limited to another branch."),
+          "404": error("No ticket with this number today."),
+          "409": error("The ticket was cancelled."),
+          ...common,
+        },
+      },
+    },
+  },
+  components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: "http",
+        scheme: "bearer",
+        description: "An API key from the dashboard: nd_live_… or nd_test_…",
+      },
+    },
+    schemas: {
+      OrderNumber: {
+        type: "string",
+        pattern: "^[A-Za-z0-9-]{1,10}$",
+        description: "The number the customer hears or sees, unique per branch per business day.",
+        examples: ["42", "A-17"],
+      },
+      NewTicket: {
+        type: "object",
+        additionalProperties: false,
+        required: ["number"],
+        properties: {
+          branch_id: { type: "string", format: "uuid", description: "Required for a multi-branch key." },
+          number: { $ref: "#/components/schemas/OrderNumber" },
+          customer_name: { type: ["string", "null"], maxLength: 60 },
+          note: { type: ["string", "null"], maxLength: 200 },
+          external_ref: { type: ["string", "null"], maxLength: 100, description: "Your own order id." },
+        },
+      },
+      Ticket: {
+        type: "object",
+        required: ["id", "branch_id", "number", "status", "customer_url", "test", "created_at"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          branch_id: { type: "string", format: "uuid" },
+          number: { type: "string" },
+          status: { type: "string", enum: ["waiting", "ready", "seen", "handed_over", "cancelled"] },
+          customer_name: { type: ["string", "null"] },
+          note: { type: ["string", "null"] },
+          external_ref: { type: ["string", "null"] },
+          customer_url: {
+            type: "string",
+            format: "uri",
+            description: "The customer's page. Print it as a QR code on the receipt.",
+          },
+          test: { type: "boolean", description: "Created with a test key." },
+          created_at: { type: "string", format: "date-time" },
+          ready_at: { type: ["string", "null"], format: "date-time" },
+          seen_at: { type: ["string", "null"], format: "date-time", description: "When the customer opened the ring." },
+          handed_over_at: { type: ["string", "null"], format: "date-time" },
+          cancelled_at: { type: ["string", "null"], format: "date-time" },
+        },
+      },
+      TicketChange: {
+        allOf: [
+          { $ref: "#/components/schemas/Ticket" },
+          { type: "object", required: ["changed"], properties: { changed: { type: "boolean" } } },
+        ],
+      },
+      Branch: {
+        type: "object",
+        required: ["id", "name"],
+        properties: { id: { type: "string", format: "uuid" }, name: { type: "string" } },
+      },
+      Error: {
+        type: "object",
+        required: ["error"],
+        properties: {
+          error: {
+            type: "object",
+            required: ["code", "message"],
+            properties: {
+              code: { type: "string", examples: ["unauthorized", "invalid_request", "number_taken"] },
+              message: { type: "string" },
+              fields: {
+                type: "array",
+                items: {
+                  type: "object",
+                  required: ["field", "message"],
+                  properties: { field: { type: "string" }, message: { type: "string" } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+} as const;

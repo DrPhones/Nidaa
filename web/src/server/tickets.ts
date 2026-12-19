@@ -40,7 +40,15 @@ export type Ticket = {
   status: TicketStatus;
   createdAt: Date;
   readyAt: Date | null;
+  seenAt: Date | null;
+  handedOverAt: Date | null;
+  cancelledAt: Date | null;
+  /** Created with a test API key: never rings a phone and never shows on screens. */
+  isTest: boolean;
 };
+
+/** Limits a ticket operation to one branch and/or to test or live tickets. */
+export type TicketScope = { branchId?: string; isTest?: boolean };
 
 type TicketRow = {
   id: string;
@@ -53,10 +61,19 @@ type TicketRow = {
   status: TicketStatus;
   created_at: Date;
   ready_at: Date | null;
+  seen_at: Date | null;
+  handed_over_at: Date | null;
+  cancelled_at: Date | null;
+  is_test: boolean;
 };
 
 const TICKET_COLUMNS =
-  "t.id, t.branch_id, t.number, t.customer_name, t.note, t.external_ref, t.public_token, t.status, t.created_at, t.ready_at";
+  "t.id, t.branch_id, t.number, t.customer_name, t.note, t.external_ref, t.public_token, t.status, t.created_at, t.ready_at, " +
+  "t.seen_at, t.handed_over_at, t.cancelled_at, t.is_test";
+
+/** SQL condition for a TicketScope passed as $2 (branch id) and $3 (is_test). */
+const SCOPE_SQL = "($2::uuid is null or t.branch_id = $2) and ($3::boolean is null or t.is_test = $3)";
+const scopeParams = (scope: TicketScope = {}) => [scope.branchId ?? null, scope.isTest ?? null];
 
 function toTicket(r: TicketRow): Ticket {
   return {
@@ -70,6 +87,10 @@ function toTicket(r: TicketRow): Ticket {
     status: r.status,
     createdAt: r.created_at,
     readyAt: r.ready_at,
+    seenAt: r.seen_at,
+    handedOverAt: r.handed_over_at,
+    cancelledAt: r.cancelled_at,
+    isTest: r.is_test,
   };
 }
 
@@ -80,6 +101,40 @@ export type CreateTicketResult =
   | { ok: true; ticket: Ticket }
   | { ok: false; reason: "number_taken" | "branch_not_found" };
 
+/**
+ * Inserts a ticket inside the caller's transaction. A duplicate number raises
+ * unique_violation (23505), which aborts the transaction: callers map it to
+ * "number_taken" after the rollback.
+ */
+export async function insertTicket(
+  client: PoolClient,
+  establishmentId: string,
+  input: TicketInput,
+  via: "dashboard" | "api" | "screen",
+  isTest = false,
+): Promise<CreateTicketResult> {
+  const { rows } = await client.query<TicketRow>(
+    `insert into tickets as t
+       (establishment_id, branch_id, business_date, number, customer_name, note, external_ref, public_token, created_via, is_test)
+     select $1, b.id, ${BUSINESS_DATE}, $3, $4, $5, $6, $7, $8, $9 from branches b where b.id = $2
+     returning ${TICKET_COLUMNS}`,
+    [
+      establishmentId,
+      input.branchId,
+      input.number,
+      input.customerName,
+      input.note,
+      input.externalRef,
+      randomBytes(16).toString("base64url"),
+      via,
+      isTest,
+    ],
+  );
+  // No row: the branch does not exist in this establishment (RLS hides others).
+  if (!rows[0]) return { ok: false, reason: "branch_not_found" };
+  return { ok: true, ticket: toTicket(rows[0]) };
+}
+
 export async function createTicket(
   pool: Pool,
   establishmentId: string,
@@ -87,36 +142,24 @@ export async function createTicket(
   via: "dashboard" | "api" | "screen",
 ): Promise<CreateTicketResult> {
   try {
-    return await withDbContext(pool, { establishmentId }, async (client) => {
-      const { rows } = await client.query<TicketRow>(
-        `insert into tickets as t
-           (establishment_id, branch_id, business_date, number, customer_name, note, external_ref, public_token, created_via)
-         select $1, b.id, ${BUSINESS_DATE}, $3, $4, $5, $6, $7, $8 from branches b where b.id = $2
-         returning ${TICKET_COLUMNS}`,
-        [
-          establishmentId,
-          input.branchId,
-          input.number,
-          input.customerName,
-          input.note,
-          input.externalRef,
-          randomBytes(16).toString("base64url"),
-          via,
-        ],
-      );
-      // No row: the branch does not exist in this establishment (RLS hides others).
-      if (!rows[0]) return { ok: false, reason: "branch_not_found" } as const;
-      return { ok: true, ticket: toTicket(rows[0]) } as const;
-    });
+    return await withDbContext(pool, { establishmentId }, (client) => insertTicket(client, establishmentId, input, via));
   } catch (error) {
     if (isPgError(error, "23505")) return { ok: false, reason: "number_taken" };
     throw error;
   }
 }
 
-export async function getTicket(pool: Pool, establishmentId: string, ticketId: string): Promise<Ticket | null> {
+export async function getTicket(
+  pool: Pool,
+  establishmentId: string,
+  ticketId: string,
+  scope?: TicketScope,
+): Promise<Ticket | null> {
   return withDbContext(pool, { establishmentId }, async (client) => {
-    const { rows } = await client.query<TicketRow>(`select ${TICKET_COLUMNS} from tickets t where t.id = $1`, [ticketId]);
+    const { rows } = await client.query<TicketRow>(`select ${TICKET_COLUMNS} from tickets t where t.id = $1 and ${SCOPE_SQL}`, [
+      ticketId,
+      ...scopeParams(scope),
+    ]);
     return rows[0] ? toTicket(rows[0]) : null;
   });
 }
@@ -158,29 +201,32 @@ export type TransitionResult =
  * transaction. Calling it again for a ticket that is already ready does
  * nothing (no second set of notifications).
  */
-async function readyInTransaction(
+export async function readyInTransaction(
   client: PoolClient,
   establishmentId: string,
   ticketId: string,
-  branchId?: string,
+  scope?: TicketScope,
 ): Promise<TransitionResult> {
   const updated = await client.query<TicketRow>(
     `update tickets t set status = 'ready', ready_at = now()
-     where t.id = $1 and t.status = 'waiting' and ($2::uuid is null or t.branch_id = $2)
+     where t.id = $1 and t.status = 'waiting' and ${SCOPE_SQL}
      returning ${TICKET_COLUMNS}`,
-    [ticketId, branchId ?? null],
+    [ticketId, ...scopeParams(scope)],
   );
   if (updated.rows[0]) {
-    await client.query(
-      `insert into jobs (establishment_id, kind, ticket_id, run_at)
-       select $1, 'ticket_ready_push', $2, now() + make_interval(mins => m) from unnest($3::int[]) as m`,
-      [establishmentId, ticketId, RING_SCHEDULE_MINUTES],
-    );
+    // A test ticket never rings a phone: no push jobs are queued for it.
+    if (!updated.rows[0].is_test) {
+      await client.query(
+        `insert into jobs (establishment_id, kind, ticket_id, run_at)
+         select $1, 'ticket_ready_push', $2, now() + make_interval(mins => m) from unnest($3::int[]) as m`,
+        [establishmentId, ticketId, RING_SCHEDULE_MINUTES],
+      );
+    }
     return { ok: true, changed: true, ticket: toTicket(updated.rows[0]) };
   }
   const current = await client.query<TicketRow>(
-    `select ${TICKET_COLUMNS} from tickets t where t.id = $1 and ($2::uuid is null or t.branch_id = $2)`,
-    [ticketId, branchId ?? null],
+    `select ${TICKET_COLUMNS} from tickets t where t.id = $1 and ${SCOPE_SQL}`,
+    [ticketId, ...scopeParams(scope)],
   );
   const row = current.rows[0];
   if (!row) return { ok: false, reason: "not_found" };
@@ -188,8 +234,32 @@ async function readyInTransaction(
   return { ok: true, changed: false, ticket: toTicket(row) };
 }
 
-export function markReady(pool: Pool, establishmentId: string, ticketId: string, branchId?: string) {
-  return withDbContext(pool, { establishmentId }, (client) => readyInTransaction(client, establishmentId, ticketId, branchId));
+export function markReady(pool: Pool, establishmentId: string, ticketId: string, scope?: TicketScope) {
+  return withDbContext(pool, { establishmentId }, (client) => readyInTransaction(client, establishmentId, ticketId, scope));
+}
+
+/**
+ * Marks today's ticket with this order number ready, for a POS that only knows
+ * its own order number. Cancelled tickets are skipped, so a number reused after
+ * a cancellation finds the live ticket.
+ */
+export async function markReadyByNumber(
+  pool: Pool,
+  establishmentId: string,
+  branchId: string,
+  number: string,
+  isTest: boolean,
+): Promise<TransitionResult> {
+  return withDbContext(pool, { establishmentId }, async (client) => {
+    const { rows } = await client.query<{ id: string }>(
+      `select t.id from tickets t join branches b on b.id = t.branch_id
+       where t.branch_id = $1 and t.business_date = ${BUSINESS_DATE} and t.number = $2
+         and t.is_test = $3 and t.status <> 'cancelled'`,
+      [branchId, number, isTest],
+    );
+    if (!rows[0]) return { ok: false, reason: "not_found" };
+    return readyInTransaction(client, establishmentId, rows[0].id, { branchId, isTest });
+  });
 }
 
 async function moveTo(
@@ -197,14 +267,14 @@ async function moveTo(
   establishmentId: string,
   ticketId: string,
   target: "handed_over" | "cancelled",
-  branchId?: string,
+  scope?: TicketScope,
 ): Promise<TransitionResult> {
   const stamp = target === "handed_over" ? "handed_over_at" : "cancelled_at";
   try {
     return await withDbContext(pool, { establishmentId }, async (client) => {
       const current = await client.query<TicketRow>(
-        `select ${TICKET_COLUMNS} from tickets t where t.id = $1 and ($2::uuid is null or t.branch_id = $2) for update`,
-        [ticketId, branchId ?? null],
+        `select ${TICKET_COLUMNS} from tickets t where t.id = $1 and ${SCOPE_SQL} for update`,
+        [ticketId, ...scopeParams(scope)],
       );
       const row = current.rows[0];
       if (!row) return { ok: false, reason: "not_found" } as const;
@@ -222,10 +292,10 @@ async function moveTo(
   }
 }
 
-export const markHandedOver = (pool: Pool, establishmentId: string, ticketId: string, branchId?: string) =>
-  moveTo(pool, establishmentId, ticketId, "handed_over", branchId);
-export const cancelTicket = (pool: Pool, establishmentId: string, ticketId: string, branchId?: string) =>
-  moveTo(pool, establishmentId, ticketId, "cancelled", branchId);
+export const markHandedOver = (pool: Pool, establishmentId: string, ticketId: string, scope?: TicketScope) =>
+  moveTo(pool, establishmentId, ticketId, "handed_over", scope);
+export const cancelTicket = (pool: Pool, establishmentId: string, ticketId: string, scope?: TicketScope) =>
+  moveTo(pool, establishmentId, ticketId, "cancelled", scope);
 
 // ---- Customer side: everything is reached through the unguessable token. ----
 
@@ -408,7 +478,7 @@ export function getScreenView(pool: Pool, token: string): Promise<ScreenView | n
       `select t.id, t.number, t.status, t.customer_name, t.note
        from tickets t join branches b on b.id = t.branch_id
        where t.branch_id = $1 and t.business_date = ${BUSINESS_DATE}
-         and t.status in ('waiting', 'ready', 'seen')
+         and t.status in ('waiting', 'ready', 'seen') and not t.is_test
        order by t.created_at
        limit 200`,
       [screen.branchId],
@@ -438,7 +508,7 @@ export async function markReadyFromScreen(
 ): Promise<TransitionResult | { ok: false; reason: "forbidden" }> {
   const result = await withScreen(pool, token, async (client, screen) => {
     if (screen.kind !== "kitchen") return { ok: false, reason: "forbidden" } as const;
-    return readyInTransaction(client, screen.establishmentId, ticketId, screen.branchId);
+    return readyInTransaction(client, screen.establishmentId, ticketId, { branchId: screen.branchId, isTest: false });
   });
   return result ?? { ok: false, reason: "forbidden" };
 }

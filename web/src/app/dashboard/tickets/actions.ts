@@ -69,10 +69,10 @@ export async function ticketTransitionAction(_: TicketActionState, formData: For
   const branchFilter = scope.branchId ?? input.data.branchId;
   const result =
     input.data.to === "ready"
-      ? await markReady(pool, establishmentId, input.data.ticketId, branchFilter)
+      ? await markReady(pool, establishmentId, input.data.ticketId, { branchId: branchFilter })
       : input.data.to === "handed_over"
-        ? await markHandedOver(pool, establishmentId, input.data.ticketId, branchFilter)
-        : await cancelTicket(pool, establishmentId, input.data.ticketId, branchFilter);
+        ? await markHandedOver(pool, establishmentId, input.data.ticketId, { branchId: branchFilter })
+        : await cancelTicket(pool, establishmentId, input.data.ticketId, { branchId: branchFilter });
   refresh();
   if (result.ok) return { ok: true };
   return { message: result.reason === "invalid_state" ? "لا يمكن تغيير حالة هذا الطلب" : "الطلب غير موجود" };

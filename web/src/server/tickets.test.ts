@@ -167,7 +167,7 @@ describe("tickets", () => {
   it("keeps a staff member's branch limit when a branch is given", async () => {
     const shop = await newShop();
     const t = await ticket(shop, "11");
-    expect(await markReady(app, shop.establishmentId, t.id, shop.otherBranchId)).toEqual({ ok: false, reason: "not_found" });
+    expect(await markReady(app, shop.establishmentId, t.id, { branchId: shop.otherBranchId })).toEqual({ ok: false, reason: "not_found" });
   });
 
   it("lists today's tickets for one branch, active first", async () => {

@@ -8,8 +8,18 @@
 
 ## الحالة
 
-بدأ التنفيذ: الدفعة 1أ-1 (قاعدة البيانات وعزل بيانات كل منشأة) في مجلد `web/`.
-الخطة: [docs/phase-1-plan.md](docs/phase-1-plan.md).
+الخطة: [docs/phase-1-plan.md](docs/phase-1-plan.md). الكود في `web/`.
+
+| الجزء | الحالة |
+| --- | --- |
+| قاعدة البيانات وعزل المنشآت (RLS) | مبني ومختبر |
+| الدخول برمز البريد، والمنشأة والفروع | مبني ومختبر |
+| المنيو والمنيو العام، واستيراد المنيو من صورة (Claude) | مبني ومختبر؛ الاتصال الحقيقي بـ Claude لم يُجرَّب بلا مفتاح |
+| التذاكر، صفحة العميل والرنين، شاشة المطبخ وشاشة الصالة | مبني ومختبر؛ Web Push على جوال حقيقي لم يُجرَّب |
+| API للكاشير (`/api/v1`، وثائقه في `/api/v1/openapi.json`) | مبني ومختبر، عدا Webhooks |
+| Webhooks، بطاقة الولاء، التقييمات، التقارير، ملفات النشر | لم تُبنَ بعد |
+
+«مبني ومختبر» تعني اختبارات تكامل على PostgreSQL حقيقي وتجربة متصفح على نسخة إنتاج محلية، لا تشغيلاً في الإنتاج.
 
 ## التشغيل محلياً
 
@@ -19,9 +29,11 @@
 cd web
 npm install
 # مرة واحدة: إنشاء الأدوار وقاعدة البيانات (انظر التعليمات داخل الملف)
-psql "$ADMIN_DATABASE_URL" -v owner_password=... -v app_password=... -f db/bootstrap.sql
+psql "$ADMIN_DATABASE_URL" -v owner_password=... -v app_password=... -v worker_password=... -f db/bootstrap.sql
 MIGRATION_DATABASE_URL=... npm run db:migrate
 TEST_ADMIN_DATABASE_URL=... npm test
+npm run build && npm start      # التطبيق
+WORKER_DATABASE_URL=... npm run worker   # العامل: التنبيهات وإعادة الرنين والتنظيف
 ```
 
 أسماء المتغيرات في `web/.env.example`. لا تضع قيماً حقيقية في أي ملف داخل المستودع.

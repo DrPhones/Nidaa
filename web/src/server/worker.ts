@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { IDEMPOTENCY_TTL_HOURS } from "./api-keys";
 
 export const MAX_JOB_ATTEMPTS = 5;
 const LOCK_SECONDS = 60;
@@ -99,6 +100,16 @@ async function ringTicket(pool: Pool, ticketId: string, pusher: Pusher): Promise
 }
 
 /** Clears customer names and notes from tickets older than 30 days, in batches. */
+/** Deletes expired API idempotency records and finished rate-limit windows. */
+export async function clearExpiredApiRecords(pool: Pool): Promise<number> {
+  const idempotency = await pool.query(
+    `delete from api_idempotency where created_at < now() - make_interval(hours => $1)`,
+    [IDEMPOTENCY_TTL_HOURS],
+  );
+  const rate = await pool.query(`delete from api_rate where window_start < now() - interval '1 hour'`);
+  return (idempotency.rowCount ?? 0) + (rate.rowCount ?? 0);
+}
+
 export async function clearOldTicketPii(pool: Pool, batch = 500): Promise<number> {
   const { rowCount } = await pool.query(
     `with old as (

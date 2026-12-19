@@ -1,6 +1,6 @@
 import { Pool } from "pg";
 import { WebPusher } from "../src/server/web-pusher";
-import { clearOldTicketPii, processDueJobs } from "../src/server/worker";
+import { clearExpiredApiRecords, clearOldTicketPii, processDueJobs } from "../src/server/worker";
 
 // Usage: WORKER_DATABASE_URL=postgres://nidaa_worker:...@host/nidaa VAPID_*=... npm run worker
 const connectionString = process.env.WORKER_DATABASE_URL;
@@ -24,6 +24,7 @@ async function main(): Promise<void> {
       if (Date.now() - lastCleanup > 60 * 60 * 1000) {
         const cleared = await clearOldTicketPii(pool);
         if (cleared > 0) console.info(`cleared customer data from ${cleared} old tickets`);
+        await clearExpiredApiRecords(pool);
         lastCleanup = Date.now();
       }
       // Poll fast while there is work, otherwise once a second.

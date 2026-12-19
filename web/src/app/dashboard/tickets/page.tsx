@@ -73,6 +73,7 @@ async function Tickets({ searchParams }: { searchParams: Promise<{ branch?: stri
                 <span className={`self-start rounded-full px-2 py-0.5 text-xs ${STATUS[t.status].className}`}>
                   {STATUS[t.status].label}
                 </span>
+                {t.isTest && <span className="self-start rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-800">تجربة</span>}
                 {(t.customerName || t.note) && (
                   <span className="text-sm text-zinc-600">{[t.customerName, t.note].filter(Boolean).join(" · ")}</span>
                 )}
