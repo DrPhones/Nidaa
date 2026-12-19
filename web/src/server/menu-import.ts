@@ -5,6 +5,10 @@ import { priceSchema } from "./menu";
 
 export const MAX_IMPORTS_PER_DAY = 10;
 export const MAX_IMAGE_BYTES = 3_750_000; // base64 stays under the API's 5 MB image limit
+/** A menu can take up to this many photos (pages or parts), read together in one request. */
+export const MAX_IMAGES = 4;
+/** All photos of one import together; the server action body limit sits just above it. */
+export const MAX_TOTAL_IMAGE_BYTES = 7_500_000;
 export const MAX_IMPORTED_ITEMS = 400;
 
 /** What the model must return. Kept flat and simple for structured outputs. */
@@ -47,10 +51,10 @@ export class MenuImportError extends Error {
   }
 }
 
-/** Reads a menu photo. The production implementation calls Claude. */
+/** Reads the photos of one menu, in order. The production implementation calls Claude. */
 export interface MenuExtractor {
   readonly model: string;
-  extract(image: MenuImage): Promise<{ menu: MenuExtraction; usage: ExtractionUsage }>;
+  extract(images: MenuImage[]): Promise<{ menu: MenuExtraction; usage: ExtractionUsage }>;
 }
 
 /**
@@ -98,7 +102,7 @@ export type ImportResult =
   | { ok: false; reason: "daily_limit" | MenuImportError["code"] };
 
 /**
- * Imports a menu photo into an establishment as DRAFTS.
+ * Imports the photos of one menu (1 to MAX_IMAGES, in order) into an establishment as DRAFTS.
  *
  * 1. Short transaction: check the daily limit under a lock, record a pending import.
  * 2. Call the model, outside any transaction.
@@ -106,12 +110,17 @@ export type ImportResult =
  *    price_needs_review = true (they cannot be published until the owner saves
  *    each one), and mark the import done; or mark it failed.
  */
-export async function importMenuFromImage(
+export async function importMenuFromImages(
   pool: Pool,
   ctx: { establishmentId: string; userId: string },
-  image: MenuImage,
+  images: MenuImage[],
   extractor: MenuExtractor,
 ): Promise<ImportResult> {
+  const total = images.reduce((n, i) => n + i.data.length, 0);
+  if (images.length < 1 || images.length > MAX_IMAGES || total > MAX_TOTAL_IMAGE_BYTES) {
+    return { ok: false, reason: "invalid_image" };
+  }
+  if (images.some((i) => i.data.length === 0 || i.data.length > MAX_IMAGE_BYTES)) return { ok: false, reason: "invalid_image" };
   const importId = await withDbContext(pool, { establishmentId: ctx.establishmentId }, async (client) => {
     await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`menu-import:${ctx.establishmentId}`]);
     const { rows } = await client.query<{ n: number }>(
@@ -139,7 +148,7 @@ export async function importMenuFromImage(
 
   let extraction: { menu: MenuExtraction; usage: ExtractionUsage };
   try {
-    extraction = await extractor.extract(image);
+    extraction = await extractor.extract(images);
   } catch (error) {
     if (error instanceof MenuImportError) return fail(error.code);
     await fail("unavailable");

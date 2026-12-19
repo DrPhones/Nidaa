@@ -8,10 +8,13 @@ import { ClaudeMenuExtractor } from "@/server/claude-menu-extractor";
 import { getPool } from "@/server/db/pool";
 import {
   MAX_IMAGE_BYTES,
+  MAX_IMAGES,
   MAX_IMPORTS_PER_DAY,
+  MAX_TOTAL_IMAGE_BYTES,
   MenuImportError,
   detectImageType,
-  importMenuFromImage,
+  importMenuFromImages,
+  type MenuImage,
 } from "@/server/menu-import";
 import {
   createItem,
@@ -134,8 +137,8 @@ const IMPORT_MESSAGES: Record<string, string> = {
   not_configured: "خدمة الاستيراد غير مفعّلة على الخادم بعد.",
   refused: "تعذّر قراءة هذه الصورة. جرّب صورة أخرى للمنيو.",
   unreadable: "لم نجد أصنافاً واضحة في الصورة. صوّر المنيو بوضوح أكثر.",
-  too_long: "المنيو طويل على صورة واحدة. صوّر كل صفحة على حدة.",
-  too_many_items: "عدد الأصناف كبير جداً. صوّر كل صفحة على حدة.",
+  too_long: "المنيو طويل على استيراد واحد. استورد صفحاته على دفعتين.",
+  too_many_items: "عدد الأصناف كبير جداً. استورد صفحات المنيو على دفعتين.",
   busy: "الخدمة مشغولة الآن. حاول بعد دقيقة.",
   unavailable: "الخدمة غير متاحة الآن. حاول بعد قليل.",
   invalid_image: "تعذّر قراءة الصورة. جرّب صورة JPEG أو PNG أوضح.",
@@ -143,12 +146,19 @@ const IMPORT_MESSAGES: Record<string, string> = {
 
 export async function importMenuAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
-  const file = formData.get("photo");
-  if (!(file instanceof File) || file.size === 0) return { message: "اختر صورة المنيو" };
-  if (file.size > MAX_IMAGE_BYTES) return { message: "الصورة كبيرة. صغّرها أو صوّر جزءاً من المنيو." };
-  const data = Buffer.from(await file.arrayBuffer());
-  const mediaType = detectImageType(data);
-  if (!mediaType) return { message: "الملف ليس صورة JPEG أو PNG أو WebP." };
+  const files = formData.getAll("photo").filter((f): f is File => f instanceof File && f.size > 0);
+  if (files.length === 0) return { message: "اختر صورة المنيو" };
+  if (files.length > MAX_IMAGES) return { message: `حتى ${MAX_IMAGES} صور في الاستيراد الواحد.` };
+  if (files.some((f) => f.size > MAX_IMAGE_BYTES) || files.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_IMAGE_BYTES) {
+    return { message: "الصور كبيرة. صغّرها أو صوّر أجزاء أقل من المنيو." };
+  }
+  const images: MenuImage[] = [];
+  for (const file of files) {
+    const data = Buffer.from(await file.arrayBuffer());
+    const mediaType = detectImageType(data);
+    if (!mediaType) return { message: "أحد الملفات ليس صورة JPEG أو PNG أو WebP." };
+    images.push({ data, mediaType });
+  }
 
   let extractor: ClaudeMenuExtractor;
   try {
@@ -158,10 +168,10 @@ export async function importMenuAction(_: ActionState, formData: FormData): Prom
     throw error;
   }
 
-  const result = await importMenuFromImage(
+  const result = await importMenuFromImages(
     getPool(),
     { establishmentId: auth.active.establishmentId, userId: auth.userId },
-    { data, mediaType },
+    images,
     extractor,
   );
   refresh();

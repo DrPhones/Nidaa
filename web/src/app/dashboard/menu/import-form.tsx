@@ -5,6 +5,8 @@ import type { ActionState } from "@/components/action-form";
 import { importMenuAction } from "./actions";
 
 const MAX_SIDE = 2000;
+/** Same limit as the server (MAX_IMAGES); the server checks it again. */
+const MAX_PHOTOS = 4;
 
 /**
  * Shrinks the photo in the browser (longest side 2000px, JPEG) before upload:
@@ -39,23 +41,27 @@ export function ImportForm() {
         event.preventDefault();
         setLocalError(null);
         const input = event.currentTarget.elements.namedItem("photo") as HTMLInputElement;
-        const file = input.files?.[0];
-        if (!file) {
+        const files = [...(input.files ?? [])];
+        if (files.length === 0) {
           setLocalError("اختر صورة المنيو");
           return;
         }
+        if (files.length > MAX_PHOTOS) {
+          setLocalError(`اختر حتى ${MAX_PHOTOS} صور.`);
+          return;
+        }
         setPreparing(true);
-        let photo: File;
+        let photos: File[];
         try {
-          photo = await shrink(file);
+          photos = await Promise.all(files.map(shrink));
         } catch {
-          setLocalError("تعذّر قراءة الصورة. جرّب صورة JPEG أو PNG.");
+          setLocalError("تعذّر قراءة إحدى الصور. جرّب صوراً بصيغة JPEG أو PNG.");
           return;
         } finally {
           setPreparing(false);
         }
         const data = new FormData();
-        data.set("photo", photo);
+        for (const photo of photos) data.append("photo", photo);
         // The action must be dispatched inside a transition, not after an await in one.
         startTransition(() => formAction(data));
       }}
@@ -64,12 +70,13 @@ export function ImportForm() {
         type="file"
         name="photo"
         accept="image/jpeg,image/png,image/webp,image/heic"
-        capture="environment"
+        multiple
         disabled={busy}
         className="text-sm"
       />
       <p className="text-xs text-zinc-500">
-        صوّر المنيو بوضوح وبإضاءة جيدة. الأصناف تُضاف كمسودات، وكل سعر يحتاج مراجعتك قبل النشر.
+        حتى {MAX_PHOTOS} صور لصفحات المنيو بالترتيب، بوضوح وإضاءة جيدة. الأصناف تُضاف كمسودات، وكل سعر يحتاج مراجعتك قبل
+        النشر.
       </p>
       <button disabled={busy} className="btn-primary self-start">
         {busy ? "جارٍ قراءة المنيو… قد يستغرق دقيقة" : "استيراد"}
