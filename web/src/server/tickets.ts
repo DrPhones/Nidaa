@@ -308,10 +308,18 @@ export type CustomerTicket = {
   establishmentName: string;
   establishmentSlug: string;
   branchName: string;
+  /** Collected recently and not rated yet: the page asks for a rating. */
+  canRate: boolean;
+  rated: boolean;
+  /** Offered to every customer once they have rated, whatever the stars. */
+  googleReviewUrl: string | null;
 };
 
+/** How long after collecting the order a customer can still rate it. */
+export const RATING_WINDOW_DAYS = 3;
+
 /** Runs `work` for the ticket behind `token`, or returns null for an unknown token. */
-async function withTicketToken<T>(
+export async function withTicketToken<T>(
   pool: Pool,
   token: string,
   work: (client: PoolClient, ticket: { id: string; establishmentId: string }) => Promise<T>,
@@ -337,14 +345,29 @@ export function getCustomerTicket(pool: Pool, token: string): Promise<CustomerTi
       e_name: string;
       e_slug: string;
       b_name: string;
+      rated: boolean;
+      in_window: boolean;
+      google_review_url: string | null;
     }>(
-      `select t.number, t.status, e.name as e_name, e.slug as e_slug, b.name as b_name
+      `select t.number, t.status, e.name as e_name, e.slug as e_slug, b.name as b_name,
+              exists (select 1 from ratings r where r.ticket_id = t.id) as rated,
+              coalesce(t.handed_over_at > now() - make_interval(days => $2), false) as in_window,
+              e.google_review_url
        from tickets t join establishments e on e.id = t.establishment_id join branches b on b.id = t.branch_id
        where t.id = $1`,
-      [ticket.id],
+      [ticket.id, RATING_WINDOW_DAYS],
     );
     const r = rows[0];
-    return { number: r.number, status: r.status, establishmentName: r.e_name, establishmentSlug: r.e_slug, branchName: r.b_name };
+    return {
+      number: r.number,
+      status: r.status,
+      establishmentName: r.e_name,
+      establishmentSlug: r.e_slug,
+      branchName: r.b_name,
+      canRate: r.status === "handed_over" && r.in_window && !r.rated,
+      rated: r.rated,
+      googleReviewUrl: r.rated ? r.google_review_url : null,
+    };
   });
 }
 

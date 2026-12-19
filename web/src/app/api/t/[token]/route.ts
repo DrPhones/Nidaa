@@ -7,5 +7,11 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/t/[token]">
   const { token } = await ctx.params;
   const ticket = await getCustomerTicket(getPool(), token);
   if (!ticket) return jsonError(404, "not_found", "Ticket not found");
-  return jsonOk({ number: ticket.number, status: ticket.status });
+  return jsonOk({
+    number: ticket.number,
+    status: ticket.status,
+    canRate: ticket.canRate,
+    rated: ticket.rated,
+    googleReviewUrl: ticket.googleReviewUrl,
+  });
 }

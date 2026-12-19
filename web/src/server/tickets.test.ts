@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { withTenant } from "./db/tenant";
 import {
   RING_SCHEDULE_MINUTES,
@@ -82,6 +82,16 @@ const sub = (n: number) => ({
 /** Makes all of a ticket's queued rings due now (instead of waiting minutes). */
 async function makeJobsDue(establishmentId: string, ticketId: string) {
   await withTenant(app, establishmentId, (c) => c.query("update jobs set run_at = now() where ticket_id = $1", [ticketId]));
+}
+
+/**
+ * The worker claims due jobs of every establishment. Other tests (and other
+ * test files) leave due rings behind; drain them first so a test only sees its own.
+ */
+async function drainDueJobs() {
+  while ((await processDueJobs(worker, new RecordingPusher(), 100)) > 0) {
+    // keep draining
+  }
 }
 
 beforeAll(async () => {
@@ -186,11 +196,22 @@ describe("tickets", () => {
 });
 
 describe("customer page", () => {
+  beforeEach(drainDueJobs);
+
   it("shows only number, status and shop through the token, and nothing for a wrong token", async () => {
     const shop = await newShop();
     const t = await ticket(shop, "42");
     const view = await getCustomerTicket(app, t.publicToken);
-    expect(view).toEqual({ number: "42", status: "waiting", establishmentName: "مطعم", establishmentSlug: expect.any(String), branchName: "النهضة" });
+    expect(view).toEqual({
+      number: "42",
+      status: "waiting",
+      establishmentName: "مطعم",
+      establishmentSlug: expect.any(String),
+      branchName: "النهضة",
+      canRate: false,
+      rated: false,
+      googleReviewUrl: null,
+    });
     expect(await getCustomerTicket(app, "A".repeat(22))).toBeNull();
     expect(await getCustomerTicket(app, "short")).toBeNull();
   });
@@ -246,6 +267,8 @@ describe("customer page", () => {
 });
 
 describe("worker", () => {
+  beforeEach(drainDueJobs);
+
   it("rings every device, drops subscriptions the push service says are gone, and uses a per-ticket topic", async () => {
     const shop = await newShop();
     const t = await ticket(shop, "70");

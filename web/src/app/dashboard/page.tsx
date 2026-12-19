@@ -41,6 +41,12 @@ async function Dashboard() {
           </Link>
         )}
         {auth.active.role === "owner" && (
+          <Link href="/dashboard/reports" className="card">
+            <span className="font-semibold">التقارير والتقييمات</span>
+            <span className="text-sm text-zinc-600">أوقات التحضير، ساعات الذروة، ملاحظات العملاء</span>
+          </Link>
+        )}
+        {auth.active.role === "owner" && (
           <Link href="/dashboard/api-keys" className="card">
             <span className="font-semibold">الربط مع الكاشير</span>
             <span className="text-sm text-zinc-600">مفاتيح الـ API لنظام نقاط البيع</span>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { chime, unlockSound } from "@/components/chime";
+import { RatingForm, type RatingState } from "./rating-form";
 
 type Status = "waiting" | "ready" | "seen" | "handed_over" | "cancelled";
 
@@ -49,14 +50,17 @@ export function TicketLive({
   token,
   number,
   initialStatus,
+  initialRating,
   vapidPublicKey,
 }: {
   token: string;
   number: string;
   initialStatus: Status;
+  initialRating: RatingState;
   vapidPublicKey: string | null;
 }) {
   const [status, setStatus] = useState<Status>(initialStatus);
+  const [rating, setRating] = useState<RatingState>(initialRating);
   const [push, setPush] = useState<PushState>("unknown");
   const reportedSeen = useRef(false);
   const ready = status === "ready" || status === "seen";
@@ -69,8 +73,11 @@ export function TicketLive({
       try {
         const response = await fetch(`/api/t/${token}`, { cache: "no-store" });
         if (response.ok) {
-          const body = (await response.json()) as { status: Status };
-          if (!stopped) setStatus(body.status);
+          const body = (await response.json()) as { status: Status } & RatingState;
+          if (!stopped) {
+            setStatus(body.status);
+            setRating({ canRate: body.canRate, rated: body.rated, googleReviewUrl: body.googleReviewUrl });
+          }
         }
       } catch {
         // Offline for a moment: try again on the next tick.
@@ -150,6 +157,8 @@ export function TicketLive({
       >
         {LABEL[status]}
       </p>
+
+      {status === "handed_over" && <RatingForm key={String(rating.canRate)} token={token} state={rating} />}
 
       {status === "waiting" && (
         <div className="flex max-w-sm flex-col items-center gap-3">

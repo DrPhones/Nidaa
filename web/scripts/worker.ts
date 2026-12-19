@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import { WebPusher } from "../src/server/web-pusher";
+import { clearOldRatingComments } from "../src/server/ratings";
 import { HttpsWebhookSender } from "../src/server/webhook-sender";
 import { loadWebhookKey } from "../src/server/webhooks";
 import {
@@ -34,6 +35,7 @@ async function pushLoop(): Promise<void> {
         if (cleared > 0) console.info(`cleared customer data from ${cleared} old tickets`);
         await clearExpiredApiRecords(pool);
         await clearOldWebhookDeliveries(pool);
+        await clearOldRatingComments(pool);
         lastCleanup = Date.now();
       }
       // Poll fast while there is work, otherwise once a second.
