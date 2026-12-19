@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+const { appUrl, isCrossSite, readJson } = await import("./http");
+
+function chunkedRequest(parts: string[]): Request {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const part of parts) controller.enqueue(encoder.encode(part));
+      controller.close();
+    },
+  });
+  // No Content-Length: the body arrives as a stream, like a chunked upload.
+  return new Request("http://app.test/x", { method: "POST", body, duplex: "half" } as RequestInit);
+}
+
+describe("readJson", () => {
+  it("parses a small JSON body", async () => {
+    const request = new Request("http://app.test/x", { method: "POST", body: '{"a":1}' });
+    expect(await readJson(request)).toEqual({ a: 1 });
+  });
+
+  it("refuses a declared Content-Length over the cap", async () => {
+    const request = new Request("http://app.test/x", {
+      method: "POST",
+      body: "{}",
+      headers: { "content-length": "999999" },
+    });
+    expect(await readJson(request, 100)).toBeUndefined();
+  });
+
+  it("stops reading a streamed body once it passes the cap", async () => {
+    const request = chunkedRequest(['{"a":"', "x".repeat(80), "x".repeat(80), '"}']);
+    expect(await readJson(request, 100)).toBeUndefined();
+  });
+
+  it("accepts a streamed body under the cap, including multibyte text", async () => {
+    const request = chunkedRequest(['{"name":"', "سارة", '"}']);
+    expect(await readJson(request, 100)).toEqual({ name: "سارة" });
+  });
+
+  it("returns undefined for invalid or empty JSON", async () => {
+    expect(await readJson(new Request("http://app.test/x", { method: "POST", body: "{nope" }))).toBeUndefined();
+    expect(await readJson(new Request("http://app.test/x", { method: "POST" }))).toBeUndefined();
+  });
+});
+
+describe("isCrossSite", () => {
+  const withHeaders = (headers: Record<string, string>) => new Request("http://app.test/x", { method: "POST", headers });
+
+  it("allows a request without Origin", () => {
+    expect(isCrossSite(withHeaders({ host: "app.test" }))).toBe(false);
+  });
+
+  it("allows the same host", () => {
+    expect(isCrossSite(withHeaders({ host: "app.test", origin: "https://app.test" }))).toBe(false);
+  });
+
+  it("refuses another host and a malformed Origin", () => {
+    expect(isCrossSite(withHeaders({ host: "app.test", origin: "https://evil.test" }))).toBe(true);
+    expect(isCrossSite(withHeaders({ host: "app.test", origin: "null" }))).toBe(true);
+  });
+});
+
+describe("appUrl", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("uses APP_URL without a trailing slash", () => {
+    vi.stubEnv("APP_URL", "https://nidaa.example/");
+    expect(appUrl()).toBe("https://nidaa.example");
+  });
+
+  it("requires APP_URL in production", () => {
+    vi.stubEnv("APP_URL", "");
+    vi.stubEnv("NODE_ENV", "production");
+    expect(() => appUrl()).toThrow(/APP_URL/);
+  });
+});

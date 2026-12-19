@@ -30,6 +30,16 @@ async function Dashboard() {
       </header>
 
       <nav className="grid gap-3 sm:grid-cols-2">
+        <Link href="/dashboard/tickets" className="card">
+          <span className="font-semibold">الطلبات</span>
+          <span className="text-sm text-zinc-600">طلب جديد، جاهز، تم التسليم</span>
+        </Link>
+        {auth.active.role === "owner" && (
+          <Link href="/dashboard/screens" className="card">
+            <span className="font-semibold">الشاشات</span>
+            <span className="text-sm text-zinc-600">شاشة المطبخ وشاشة الصالة</span>
+          </Link>
+        )}
         {auth.active.role === "owner" && (
           <Link href="/dashboard/menu" className="card">
             <span className="font-semibold">المنيو</span>

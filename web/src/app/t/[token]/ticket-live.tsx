@@ -1,0 +1,178 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { chime, unlockSound } from "@/components/chime";
+
+type Status = "waiting" | "ready" | "seen" | "handed_over" | "cancelled";
+
+const LABEL: Record<Status, string> = {
+  waiting: "قيد التحضير",
+  ready: "طلبك جاهز! تفضّل بالاستلام",
+  seen: "طلبك جاهز! تفضّل بالاستلام",
+  handed_over: "تم الاستلام. بالعافية!",
+  cancelled: "أُلغي الطلب",
+};
+
+type PushState = "unknown" | "unsupported" | "needs-home-screen" | "off" | "on" | "denied" | "error";
+
+function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
+  const padded = (value + "=".repeat((4 - (value.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(padded);
+  const bytes = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+function isIos(): boolean {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent);
+}
+
+function isStandalone(): boolean {
+  return window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+}
+
+async function detectPush(vapidPublicKey: string | null): Promise<PushState> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !vapidPublicKey) {
+    return isIos() && !isStandalone() ? "needs-home-screen" : "unsupported";
+  }
+  if (Notification.permission === "denied") return "denied";
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    const existing = await registration?.pushManager.getSubscription();
+    return existing ? "on" : "off";
+  } catch {
+    return "off";
+  }
+}
+
+export function TicketLive({
+  token,
+  number,
+  initialStatus,
+  vapidPublicKey,
+}: {
+  token: string;
+  number: string;
+  initialStatus: Status;
+  vapidPublicKey: string | null;
+}) {
+  const [status, setStatus] = useState<Status>(initialStatus);
+  const [push, setPush] = useState<PushState>("unknown");
+  const reportedSeen = useRef(false);
+  const ready = status === "ready" || status === "seen";
+
+  // Poll the status until the order is closed.
+  useEffect(() => {
+    if (status === "handed_over" || status === "cancelled") return;
+    let stopped = false;
+    const tick = async () => {
+      try {
+        const response = await fetch(`/api/t/${token}`, { cache: "no-store" });
+        if (response.ok) {
+          const body = (await response.json()) as { status: Status };
+          if (!stopped) setStatus(body.status);
+        }
+      } catch {
+        // Offline for a moment: try again on the next tick.
+      }
+    };
+    const timer = setInterval(tick, status === "waiting" ? 4000 : 8000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [status, token]);
+
+  // When ready: ring, vibrate, and tell the server the customer has seen it (stops re-rings).
+  useEffect(() => {
+    if (status !== "ready") return;
+    chime(4);
+    navigator.vibrate?.([400, 200, 400, 200, 800]);
+    const report = () => {
+      if (reportedSeen.current || document.visibilityState !== "visible") return;
+      reportedSeen.current = true;
+      void fetch(`/api/t/${token}/seen`, { method: "POST" });
+    };
+    report();
+    document.addEventListener("visibilitychange", report);
+    return () => document.removeEventListener("visibilitychange", report);
+  }, [status, token]);
+
+  // Push support can only be detected in the browser, so it is read after mount.
+  useEffect(() => {
+    let cancelled = false;
+    void detectPush(vapidPublicKey).then((next) => {
+      if (!cancelled) setPush(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [vapidPublicKey]);
+
+  const enablePush = useCallback(async () => {
+    unlockSound();
+    if (!vapidPublicKey) return;
+    try {
+      const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setPush("denied");
+        return;
+      }
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: base64UrlToBytes(vapidPublicKey),
+      });
+      const response = await fetch(`/api/t/${token}/subscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(subscription.toJSON()),
+      });
+      setPush(response.ok ? "on" : "error");
+    } catch {
+      setPush("error");
+    }
+  }, [token, vapidPublicKey]);
+
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-6 p-6 text-center" onClick={unlockSound}>
+      <p className="text-sm text-zinc-500">رقم طلبك</p>
+      <p
+        className={`text-7xl font-black tracking-wider ${ready ? "text-brand" : "text-zinc-900"}`}
+        dir="ltr"
+        aria-live="polite"
+      >
+        {number}
+      </p>
+      <p
+        role="status"
+        className={`rounded-2xl px-6 py-4 text-xl font-bold ${ready ? "animate-pulse bg-brand text-white" : "bg-zinc-100 text-zinc-800"}`}
+      >
+        {LABEL[status]}
+      </p>
+
+      {status === "waiting" && (
+        <div className="flex max-w-sm flex-col items-center gap-3">
+          {push === "off" && (
+            <button onClick={enablePush} className="btn-primary">
+              نبّهني لما يجهز طلبي
+            </button>
+          )}
+          {push === "on" && <p className="text-sm text-emerald-700">التنبيهات مفعّلة. نرسل لك إشعاراً لما يجهز طلبك.</p>}
+          {push === "denied" && (
+            <p className="text-sm text-zinc-600">التنبيهات مرفوضة في المتصفح. أبقِ هذه الصفحة مفتوحة وسنرن لما يجهز.</p>
+          )}
+          {push === "needs-home-screen" && (
+            <p className="text-sm text-zinc-600">
+              على iPhone: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية» وافتح الطلب منها لتصلك التنبيهات. أو أبقِ
+              هذه الصفحة مفتوحة.
+            </p>
+          )}
+          {(push === "unsupported" || push === "error") && (
+            <p className="text-sm text-zinc-600">أبقِ هذه الصفحة مفتوحة وسنرن لما يجهز طلبك.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
