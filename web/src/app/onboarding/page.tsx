@@ -1,0 +1,26 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { requireUser } from "@/server/dal";
+import { OnboardingForm } from "./onboarding-form";
+
+export const metadata: Metadata = { title: "منشأة جديدة | نداء" };
+
+async function Gate() {
+  // Only signed-in users may create an establishment; the action checks again.
+  await requireUser();
+  return <OnboardingForm />;
+}
+
+export default function OnboardingPage() {
+  return (
+    <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-6 p-6">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-2xl font-bold">أنشئ منشأتك</h1>
+        <p className="text-sm text-zinc-600">تقدر تضيف فروعاً أخرى لاحقاً.</p>
+      </div>
+      <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>
+        <Gate />
+      </Suspense>
+    </main>
+  );
+}

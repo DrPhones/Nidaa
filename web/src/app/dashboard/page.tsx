@@ -1,0 +1,87 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
+import { requireActive } from "@/server/dal";
+import { getPool } from "@/server/db/pool";
+import { listBranches } from "@/server/establishments";
+import { logoutAction, switchEstablishmentAction } from "./actions";
+
+export const metadata: Metadata = { title: "لوحة التحكم | نداء" };
+
+const ROLE_LABEL = { owner: "مالك", branch_manager: "مدير فرع", cashier: "كاشير" } as const;
+
+async function Dashboard() {
+  const auth = await requireActive();
+  const branches = await listBranches(getPool(), auth.active.establishmentId);
+  const others = auth.memberships.filter((m) => m.establishmentId !== auth.active.establishmentId);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">{auth.active.establishmentName}</h1>
+          <p className="text-sm text-zinc-600">
+            {ROLE_LABEL[auth.active.role]} · <span dir="ltr">{auth.email}</span>
+          </p>
+        </div>
+        <form action={logoutAction}>
+          <button className="btn-link">خروج</button>
+        </form>
+      </header>
+
+      <nav className="grid gap-3 sm:grid-cols-2">
+        {auth.active.role === "owner" && (
+          <Link href="/dashboard/menu" className="card">
+            <span className="font-semibold">المنيو</span>
+            <span className="text-sm text-zinc-600">الأقسام والأصناف والأسعار</span>
+          </Link>
+        )}
+        <Link href={`/m/${auth.active.establishmentSlug}`} className="card">
+          <span className="font-semibold">صفحة المنيو للعملاء</span>
+          <span className="text-sm text-zinc-600" dir="ltr">
+            /m/{auth.active.establishmentSlug}
+          </span>
+        </Link>
+      </nav>
+
+      <section className="flex flex-col gap-2">
+        <h2 className="font-semibold">الفروع</h2>
+        <ul className="divide-y rounded-xl border bg-white">
+          {branches.map((b) => (
+            <li key={b.id} className="p-3">
+              {b.name}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {others.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="font-semibold">منشآتك الأخرى</h2>
+          {others.map((m) => (
+            <form key={m.establishmentId} action={switchEstablishmentAction}>
+              <input type="hidden" name="establishmentId" value={m.establishmentId} />
+              <button className="btn-secondary w-full">{m.establishmentName}</button>
+            </form>
+          ))}
+        </section>
+      )}
+
+      {auth.memberships.some((m) => m.role === "owner") && (
+        <Link href="/onboarding" className="btn-link self-start">
+          + منشأة جديدة
+        </Link>
+      )}
+    </div>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 p-6">
+      <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>
+        <Dashboard />
+      </Suspense>
+    </main>
+  );
+}
