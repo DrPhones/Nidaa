@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Deployment on Cloudflare Workers. Secrets are not in this file: set them with
+  // `wrangler secret put NAME` (see deploy/cloudflare.md).
+  "name": "nidaa-web",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "nidaa-web" }],
+  // Only the custom domain serves the app: no *.workers.dev or preview URLs.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "app.demeure.vip", "custom_domain": true }],
+  // Hyperdrive configs (ids are not secrets; the database passwords live in Hyperdrive).
+  // Caching must stay disabled on both: answers depend on per-transaction settings (RLS).
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE", "id": "REPLACE_WITH_APP_HYPERDRIVE_ID" },
+    { "binding": "HYPERDRIVE_WORKER", "id": "REPLACE_WITH_WORKER_HYPERDRIVE_ID" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "JOB_SCHEDULER", "class_name": "JobScheduler" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["JobScheduler"] }],
+  // Hourly clean-up and safety net for the job scheduler.
+  "triggers": { "crons": ["17 * * * *"] },
+  "vars": {
+    "APP_URL": "https://app.demeure.vip",
+    "TRUST_PROXY": "1",
+    "CLIENT_IP_HEADER": "cf-connecting-ip"
+  },
+  "observability": { "enabled": true }
+}

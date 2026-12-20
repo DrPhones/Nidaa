@@ -42,6 +42,21 @@ const slugSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{2,39}$/);
  * gone when the transaction ends and cannot leak to the next user of the
  * pooled connection.
  */
+/** Actions to run once the current `withDbContext` transaction has committed. */
+const commitActions = new WeakMap<PoolClient, Set<() => void>>();
+
+/**
+ * Runs `action` after the surrounding `withDbContext` transaction commits, and
+ * never if it rolls back. Use it to start work that must see the committed
+ * rows, such as waking the background job runner. Throws when `client` is not
+ * inside `withDbContext`, so a missed hook cannot go unnoticed.
+ */
+export function afterCommit(client: PoolClient, action: () => void): void {
+  const actions = commitActions.get(client);
+  if (!actions) throw new Error("afterCommit must be called inside withDbContext");
+  actions.add(action);
+}
+
 export async function withDbContext<T>(
   pool: Pool,
   context: DbContext,
@@ -56,6 +71,8 @@ export async function withDbContext<T>(
   const apiKeyHash = hashHex(context.lookup?.apiKeyHash);
   const client = await pool.connect();
   let brokenConnection: Error | undefined;
+  const actions = new Set<() => void>();
+  commitActions.set(client, actions);
   try {
     await client.query("begin");
     await client.query(
@@ -69,6 +86,15 @@ export async function withDbContext<T>(
     );
     const result = await work(client);
     await client.query("commit");
+    commitActions.delete(client);
+    for (const action of actions) {
+      try {
+        action();
+      } catch (error) {
+        // The transaction is committed; a failed follow-up must not turn it into an error.
+        console.error("after-commit action failed:", error instanceof Error ? error.message : String(error));
+      }
+    }
     return result;
   } catch (error) {
     try {
@@ -79,6 +105,7 @@ export async function withDbContext<T>(
     }
     throw error;
   } finally {
+    commitActions.delete(client);
     client.release(brokenConnection);
   }
 }

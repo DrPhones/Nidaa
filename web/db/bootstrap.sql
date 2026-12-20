@@ -40,3 +40,10 @@ select format('alter role nidaa_app password %L', :'app_password')
 \gexec
 select format('alter role nidaa_worker password %L', :'worker_password')
 \gexec
+
+-- Time limits on the roles themselves, so they hold whatever the client sends:
+-- through Hyperdrive (Cloudflare) connection options do not reach PostgreSQL.
+alter role nidaa_app set statement_timeout = '10s';
+alter role nidaa_app set idle_in_transaction_session_timeout = '15s';
+alter role nidaa_worker set statement_timeout = '10s';
+alter role nidaa_worker set idle_in_transaction_session_timeout = '15s';

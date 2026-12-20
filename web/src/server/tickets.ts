@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { enterTenant, isPgError, withDbContext } from "./db/tenant";
+import { afterCommit, enterTenant, isPgError, withDbContext } from "./db/tenant";
+import { wakeBackgroundWork } from "./platform";
 import { enqueueTicketEvent } from "./webhooks";
+import { isPushServiceEndpoint } from "./web-pusher";
 
 /** First ring when the order is ready, then again if the customer has not looked. */
 export const RING_SCHEDULE_MINUTES = [0, 1, 2, 4];
@@ -226,6 +228,8 @@ export async function readyInTransaction(
          select $1, 'ticket_ready_push', $2, now() + make_interval(mins => m) from unnest($3::int[]) as m`,
         [establishmentId, ticketId, RING_SCHEDULE_MINUTES],
       );
+      // The first ring is due now: start it as soon as this transaction commits.
+      afterCommit(client, wakeBackgroundWork);
     }
     await enqueueTicketEvent(client, ticketId, "ticket.ready");
     return { ok: true, changed: true, ticket: toTicket(updated.rows[0]) };
@@ -418,7 +422,7 @@ export async function markComing(pool: Pool, token: string): Promise<boolean> {
 }
 
 export const pushSubscriptionSchema = z.object({
-  endpoint: z.url().max(1000).refine((u) => u.startsWith("https://"), "https only"),
+  endpoint: z.url().max(1000).refine(isPushServiceEndpoint, "not a browser push service"),
   keys: z.object({
     p256dh: z.string().regex(/^[A-Za-z0-9_-]{20,200}={0,2}$/),
     auth: z.string().regex(/^[A-Za-z0-9_-]{8,100}={0,2}$/),

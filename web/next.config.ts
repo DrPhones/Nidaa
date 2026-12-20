@@ -1,7 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  cacheComponents: true,
+  // Off for Cloudflare Workers: @opennextjs/cloudflare does not yet run Cache
+  // Components renders correctly on workerd (requests hang; fix pending in
+  // opennextjs/opennextjs-cloudflare#1318). Turn it and partialPrefetching back
+  // on once a released adapter version supports it.
+  cacheComponents: false,
   experimental: {
     serverActions: {
       // Up to 4 menu photos, each shrunk in the browser to about 0.5 MB; 8 MB
@@ -9,7 +13,7 @@ const nextConfig: NextConfig = {
       bodySizeLimit: "8mb",
     },
   },
-  partialPrefetching: true,
+  partialPrefetching: false,
   turbopack: {
     rules: {
       "*.css": {

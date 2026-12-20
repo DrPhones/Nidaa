@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { withTenant } from "./tenant";
+import { afterCommit, withTenant } from "./tenant";
 
 type Tenant = { id: string; branchId: string; sectionId: string; itemId: string; userId: string };
 
@@ -209,5 +209,49 @@ describe("constraints", () => {
       ),
     );
     expect(code).toBe("23505");
+  });
+});
+
+describe("afterCommit", () => {
+  it("runs each action once, after the transaction commits", async () => {
+    const log: string[] = [];
+    const action = () => log.push("after");
+    await withTenant(app, a.id, async (c) => {
+      afterCommit(c, action);
+      afterCommit(c, action);
+      await c.query("select 1");
+      log.push("work");
+    });
+    expect(log).toEqual(["work", "after"]);
+  });
+
+  it("does not run actions when the transaction rolls back", async () => {
+    const log: string[] = [];
+    await expect(
+      withTenant(app, a.id, async (c) => {
+        afterCommit(c, () => log.push("after"));
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    expect(log).toEqual([]);
+  });
+
+  it("keeps a committed transaction successful when an action fails", async () => {
+    const result = await withTenant(app, a.id, async (c) => {
+      afterCommit(c, () => {
+        throw new Error("wake failed");
+      });
+      return "committed";
+    });
+    expect(result).toBe("committed");
+  });
+
+  it("refuses a connection that is not inside withDbContext", async () => {
+    const c = await app.connect();
+    try {
+      expect(() => afterCommit(c, () => {})).toThrow(/inside withDbContext/);
+    } finally {
+      c.release();
+    }
   });
 });

@@ -7,7 +7,9 @@
 - الخطة والنطاق ومعايير القبول: `docs/phase-1-plan.md`.
 - التطبيق: `web/` (Next.js 16.5، React 19، TypeScript، PostgreSQL 16، Tailwind 4).
 - قبل كتابة كود Next.js اقرأ الدليل المناسب في `web/node_modules/next/dist/docs/` (انظر `web/AGENTS.md`).
-  المشروع يفعّل Cache Components: أي قراءة للجلسة أو params داخل `<Suspense>`.
+  Cache Components معطّلة مؤقتاً: محوّل Cloudflare (`@opennextjs/cloudflare`) لا يشغّلها بعد
+  (opennextjs/opennextjs-cloudflare#1318). أبقِ أي قراءة للجلسة أو params داخل `<Suspense>` لتعود بسهولة.
+- النشر على Cloudflare Workers: `deploy/cloudflare.md`. لا اتصال بالقاعدة يعيش بعد الطلب على Workers.
 
 ## قواعد لا تُكسر
 - عزل المنشآت: كل وصول لبيانات منشأة عبر `withDbContext`/`withTenant` بمعرّف من الجلسة في الخادم،

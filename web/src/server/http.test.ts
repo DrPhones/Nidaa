@@ -96,4 +96,15 @@ describe("clientIpFrom", () => {
     expect(clientIpFrom(headers(spoofed), env)).toBe("203.0.113.9");
     expect(clientIpFrom(headers({ "x-forwarded-for": "6.6.6.6" }), env)).toBeNull();
   });
+
+  it("on Cloudflare reads only CF-Connecting-IP", () => {
+    const env = { TRUST_PROXY: "1", CLIENT_IP_HEADER: "cf-connecting-ip" };
+    expect(clientIpFrom(headers({ ...spoofed, "cf-connecting-ip": "198.51.100.7" }), env)).toBe("198.51.100.7");
+    expect(clientIpFrom(headers(spoofed), env)).toBeNull();
+  });
+
+  it("falls back to X-Forwarded-For for an unknown header name, never reading an arbitrary header", () => {
+    const env = { TRUST_PROXY: "1", CLIENT_IP_HEADER: "x-evil" };
+    expect(clientIpFrom(headers({ ...spoofed, "x-evil": "1.2.3.4" }), env)).toBe("6.6.6.6");
+  });
 });

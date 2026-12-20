@@ -256,3 +256,48 @@ export async function clearOldWebhookDeliveries(pool: Pool): Promise<number> {
   );
   return rowCount ?? 0;
 }
+
+// ---- Event-driven runner (Cloudflare Workers) ----
+
+/**
+ * When the next job (or, with `includeWebhooks`, webhook delivery) can be
+ * claimed: a locked row counts from when its lock expires. Null when nothing
+ * is pending, so a runner can sleep and let the database scale to zero.
+ */
+export async function nextDueAt(pool: Pool, includeWebhooks: boolean): Promise<Date | null> {
+  const { rows } = await pool.query<{ at: Date | null }>(
+    `select least(
+       (select min(greatest(run_at, coalesce(locked_until, run_at))) from jobs where done_at is null),
+       (select min(greatest(next_attempt_at, coalesce(locked_until, next_attempt_at)))
+          from webhook_deliveries
+          where $1 and delivered_at is null and failed_at is null)
+     ) as at`,
+    [includeWebhooks],
+  );
+  return rows[0]?.at ?? null;
+}
+
+export type DueWorkDeps = {
+  pusher: Pusher;
+  /** Null when WEBHOOK_SECRET_KEY is not set: deliveries are then left pending. */
+  webhooks: { sender: WebhookSender; serverKey: Buffer } | null;
+};
+
+/**
+ * Runs everything that is due now, rings and webhooks side by side (a slow
+ * webhook receiver must never delay a ring), then returns when the next item
+ * is due. `maxBatches` bounds one run; whatever is left is due immediately.
+ */
+export async function runDueWork(pool: Pool, deps: DueWorkDeps, maxBatches = 10): Promise<Date | null> {
+  const drain = async (batch: () => Promise<number>) => {
+    for (let i = 0; i < maxBatches; i++) {
+      if ((await batch()) === 0) return;
+    }
+  };
+  const webhooks = deps.webhooks;
+  await Promise.all([
+    drain(() => processDueJobs(pool, deps.pusher)),
+    webhooks ? drain(() => deliverDueWebhooks(pool, webhooks.sender, webhooks.serverKey)) : Promise.resolve(),
+  ]);
+  return nextDueAt(pool, webhooks !== null);
+}

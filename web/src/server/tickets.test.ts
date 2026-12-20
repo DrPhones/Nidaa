@@ -19,7 +19,7 @@ import {
   revokeScreen,
   ticketInputSchema,
 } from "./tickets";
-import { clearOldTicketPii, processDueJobs, type PushMessage, type PushTarget, type Pusher } from "./worker";
+import { clearOldTicketPii, nextDueAt, processDueJobs, runDueWork, type PushMessage, type PushTarget, type Pusher } from "./worker";
 
 let app: Pool;
 let worker: Pool;
@@ -76,7 +76,7 @@ class RecordingPusher implements Pusher {
 }
 
 const sub = (n: number) => ({
-  endpoint: `https://push.example.com/send/${n}-${randomUUID()}`,
+  endpoint: `https://fcm.googleapis.com/fcm/send/${n}-${randomUUID()}`,
   keys: { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth: "tBHItJI5svbpez7KI4CCXg" },
 });
 
@@ -435,5 +435,45 @@ describe("screens", () => {
     const kitchen = await createScreen(app, shop.establishmentId, { branchId: shop.branchId, kind: "kitchen", name: "مطبخ" });
     if (!other.ok || !kitchen.ok) throw new Error("setup");
     expect(await markReadyFromScreen(app, kitchen.token, other.ticket.id)).toEqual({ ok: false, reason: "not_found" });
+  });
+});
+
+describe("event-driven runner (Cloudflare Workers)", () => {
+  it("reports the first ring as due now, sends it, then points at the first re-ring", async () => {
+    await drainDueJobs();
+    const shop = await newShop();
+    const t = await ticket(shop, "70");
+    expect(await addPushSubscription(app, t.publicToken, sub(70))).toEqual({ ok: true });
+    await markReady(app, shop.establishmentId, t.id);
+    const readyBy = Date.now();
+
+    const due = await nextDueAt(worker, false);
+    expect(due).not.toBeNull();
+    expect(due!.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+
+    const pusher = new RecordingPusher();
+    const next = await runDueWork(worker, { pusher, webhooks: null });
+    expect(pusher.sent.filter((s) => s.message.title.includes("70"))).toHaveLength(1);
+    // Everything due was sent; the next item is this ticket's re-ring one minute on (or an earlier one).
+    expect(next).not.toBeNull();
+    expect(next!.getTime()).toBeGreaterThan(Date.now() - 1000);
+    expect(next!.getTime()).toBeLessThanOrEqual(readyBy + 60_000 + 1000);
+  });
+
+  it("counts a claimed job from when its lock expires", async () => {
+    await drainDueJobs();
+    const shop = await newShop();
+    const t = await ticket(shop, "71");
+    await markReady(app, shop.establishmentId, t.id);
+    // Claim the due ring without finishing it, as a crashed runner would.
+    await worker.query(
+      "update jobs set locked_until = now() + interval '45 seconds' where ticket_id = $1 and run_at <= now()",
+      [t.id],
+    );
+    // Without the lock this ring would be due now; other tests may leave items due sooner than 45 s.
+    const next = await nextDueAt(worker, false);
+    expect(next!.getTime()).toBeGreaterThan(Date.now() + 1000);
+    await worker.query("update jobs set locked_until = null where ticket_id = $1", [t.id]);
+    await drainDueJobs();
   });
 });

@@ -1,7 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { BlockList, isIP } from "node:net";
 import type { Pool, PoolClient } from "pg";
-import { withDbContext } from "./db/tenant";
+import { afterCommit, withDbContext } from "./db/tenant";
+import { wakeBackgroundWork } from "./platform";
 
 export const MAX_WEBHOOK_ENDPOINTS = 5;
 /** A receiver should refuse a signature older than this (replay protection). */
@@ -228,7 +229,7 @@ export async function disableWebhookEndpoint(pool: Pool, establishmentId: string
  * endpoints only. The payload leaves out the customer's name and note.
  */
 export async function enqueueTicketEvent(client: PoolClient, ticketId: string, type: WebhookEventType): Promise<void> {
-  await client.query(
+  const queued = await client.query(
     `insert into webhook_deliveries (establishment_id, endpoint_id, event_type, payload)
      select t.establishment_id, e.id, $2,
             jsonb_build_object('ticket', jsonb_build_object(
@@ -241,4 +242,5 @@ export async function enqueueTicketEvent(client: PoolClient, ticketId: string, t
      where t.id = $1`,
     [ticketId, type],
   );
+  if ((queued.rowCount ?? 0) > 0) afterCommit(client, wakeBackgroundWork);
 }
