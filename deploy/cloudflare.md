@@ -17,7 +17,27 @@
 | الأسرار `AUTH_SECRET` و`WEBHOOK_SECRET_KEY` و`VAPID_PRIVATE_KEY` في Worker `nidaa-web` | تم |
 | خطة Workers Paid (5$ شهرياً) | مفعّلة (تحققت من اشتراكات الحساب عبر API) |
 | `RESEND_API_KEY` (دخول المالك بالبريد) | **ناقص**: يحتاج حساب Resend وتوثيق `demeure.vip` فيه |
-| أمر النشر نفسه | **ناقص**: رفع الملفات الثابتة يفشل من بيئة Claude السحابية (401) لأن وسيطها يستبدل مفتاح الرفع المؤقت. يُشغَّل من جهاز عادي (أدناه) |
+| النطاق `app.demeure.vip` | مربوط بـ Worker `nidaa-web` (Custom Domain، الشهادة تلقائية من Cloudflare) |
+| أمر النشر نفسه | **ناقص**: رفع الملفات الثابتة يفشل من بيئة Claude السحابية (401) لأن وسيطها يستبدل مفتاح الرفع المؤقت. الحل: Cloudflare يبني من GitHub (Workers Builds، أدناه)، أو من جهاز عادي |
+
+### النشر من GitHub عبر Workers Builds (الطريقة المعتمدة)
+
+Cloudflare يسحب الكود ويبنيه وينشره بنفسه عند كل push، فلا يمر الرفع عبر أي وسيط. الربط بـ GitHub
+يتم من لوحة Cloudflare مرة واحدة (يحتاج تثبيت تطبيق Cloudflare على GitHub):
+
+Workers & Pages ← `nidaa-web` ← Settings ← Build ← Connect ← GitHub ← `DrPhones/Nidaa`، ثم:
+
+| الإعداد | القيمة |
+| --- | --- |
+| Branch (فرع الإنتاج) | `claude/sweet-faraday-bifd7m` حتى يُدمج الـ PR، ثم `main` |
+| Builds for non-production branches | معطّل |
+| Root directory | `web` |
+| Build command | `npx @opennextjs/cloudflare build` |
+| Deploy command | `npx @opennextjs/cloudflare deploy` |
+| Build variables | لا شيء (Node الافتراضي 24 يكفي؛ wrangler يحتاج 22.19 فأعلى) |
+
+الأوامر من دليل OpenNext لـ Workers Builds. جُرّب البناء نفسه على نسخة نظيفة من الفرع بلا أي متغيرات:
+البناء نجح، و`wrangler deploy --dry-run` أظهر كل الربطات، والحجم 1.65 ميغابايت مضغوطاً.
 
 ### النشر من جهازك (مرة واحدة)
 
