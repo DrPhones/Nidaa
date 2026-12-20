@@ -32,7 +32,9 @@ export type IconName =
   | "users"
   | "qr"
   | "check"
-  | "brush";
+  | "brush"
+  | "chat"
+  | "mail";
 
 const paths: Record<IconName, ReactNode> = {
   bell: (
@@ -93,6 +95,18 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <path d="M14.5 4.5 19.5 9.5 11 18l-5-5z" />
       <path d="M6 13c-2 0-3 1.5-3 3.5V20h3.5C8.5 20 10 19 10 17" />
+    </>
+  ),
+  chat: (
+    <>
+      <path d="M4 12a8 8 0 1 1 3.6 6.7L4 20l1.2-3.5A8 8 0 0 1 4 12z" />
+      <path d="M9 11h6M9 14h4" />
+    </>
+  ),
+  mail: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m4 7 8 6 8-6" />
     </>
   ),
 };

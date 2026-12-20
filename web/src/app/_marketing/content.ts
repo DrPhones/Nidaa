@@ -118,3 +118,14 @@ export const faqs = [
     a: "نعم. كل فرع له طلباته وشاشاته وموظفينه ومفاتيح ربطه.",
   },
 ] as const;
+
+// Public contact for shop owners, supplied by the owner on 2026-12-20.
+// WhatsApp uses the international form without + or leading zero (wa.me rules).
+export const contact = {
+  whatsapp: "966551128860",
+  whatsappDisplay: "055 112 8860",
+  whatsappText: "السلام عليكم، عندي سؤال عن المنيو والنداء وبطاقة الأختام",
+  email: "0533633331m@gmail.com",
+} as const;
+
+export const whatsappUrl = `https://wa.me/${contact.whatsapp}?text=${encodeURIComponent(contact.whatsappText)}`;

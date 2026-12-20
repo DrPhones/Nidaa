@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { apiPoints, faqs, features, pains, privacyPoints, screens } from "./_marketing/content";
+import { apiPoints, contact, faqs, features, pains, privacyPoints, screens, whatsappUrl } from "./_marketing/content";
 import { MarketingIcon } from "./_marketing/icons";
 import { ReadyDemo } from "./_marketing/ready-demo";
 import { ScreenSketch } from "./_marketing/screen-sketch";
@@ -296,6 +296,30 @@ export default function Home() {
             >
               سجّل محلك
             </Link>
+            <div className="mt-6 flex flex-col items-center gap-3">
+              <p className="text-white/90">عندك سؤال قبل التسجيل؟</p>
+              <div className="flex flex-col items-center gap-3 sm:flex-row">
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-5 font-semibold ring-1 ring-white/60 transition-colors hover:bg-white/10 focus-visible:outline-white"
+                >
+                  <MarketingIcon name="chat" className="size-5" />
+                  راسلنا على واتساب
+                  <span dir="ltr" className="font-normal text-white/85">
+                    {contact.whatsappDisplay}
+                  </span>
+                </a>
+                <a
+                  href={`mailto:${contact.email}`}
+                  className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-5 font-semibold ring-1 ring-white/60 transition-colors hover:bg-white/10 focus-visible:outline-white"
+                >
+                  <MarketingIcon name="mail" className="size-5" />
+                  راسلنا بالبريد
+                </a>
+              </div>
+            </div>
           </div>
         </section>
       </main>
@@ -304,7 +328,22 @@ export default function Home() {
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-zinc-600 sm:flex-row sm:px-6">
           <p>منيو إلكتروني ونداء العميل وبطاقة أختام للمطاعم والمقاهي.</p>
           <nav aria-label="روابط التذييل">
-            <ul className="flex items-center gap-5">
+            <ul className="flex flex-wrap items-center justify-center gap-x-5">
+              <li>
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center hover:text-brand"
+                >
+                  واتساب
+                </a>
+              </li>
+              <li>
+                <a href={`mailto:${contact.email}`} className="inline-flex min-h-11 items-center hover:text-brand">
+                  البريد
+                </a>
+              </li>
               <li>
                 <Link href="/privacy" className="inline-flex min-h-11 items-center hover:text-brand">
                   الخصوصية
