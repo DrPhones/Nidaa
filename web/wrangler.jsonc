@@ -14,9 +14,21 @@
   "routes": [{ "pattern": "app.demeure.vip", "custom_domain": true }],
   // Hyperdrive configs (ids are not secrets; the database passwords live in Hyperdrive).
   // Caching must stay disabled on both: answers depend on per-transaction settings (RLS).
+  // localConnectionString is used only by local tooling (wrangler dev, and the platform proxy that
+  // `opennextjs-cloudflare deploy` starts in Workers Builds); it is never uploaded. A
+  // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING> variable overrides it. The values are
+  // placeholders, not credentials: no such database exists; Miniflare only insists on the shape.
   "hyperdrive": [
-    { "binding": "HYPERDRIVE", "id": "5792af61d4ce40619db150897987b959" },
-    { "binding": "HYPERDRIVE_WORKER", "id": "00e5fab78140496eb9785a7e5c6f1214" }
+    {
+      "binding": "HYPERDRIVE",
+      "id": "5792af61d4ce40619db150897987b959",
+      "localConnectionString": "postgres://placeholder:placeholder@127.0.0.1:5432/placeholder"
+    },
+    {
+      "binding": "HYPERDRIVE_WORKER",
+      "id": "00e5fab78140496eb9785a7e5c6f1214",
+      "localConnectionString": "postgres://placeholder:placeholder@127.0.0.1:5432/placeholder"
+    }
   ],
   "durable_objects": { "bindings": [{ "name": "JOB_SCHEDULER", "class_name": "JobScheduler" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["JobScheduler"] }],

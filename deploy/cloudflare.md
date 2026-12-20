@@ -34,7 +34,7 @@ Workers & Pages ← `nidaa-web` ← Settings ← Build ← Connect ← GitHub �
 | Root directory | `web` |
 | Build command | `npx @opennextjs/cloudflare build` |
 | Deploy command | `npx @opennextjs/cloudflare deploy` |
-| Build variables | لا شيء (Node الافتراضي 24 يكفي؛ wrangler يحتاج 22.19 فأعلى) |
+| Build variables | لا شيء. Node الافتراضي 24 يكفي (wrangler يحتاج 22.19 فأعلى)، ومتغيرات Hyperdrive المحلية غير لازمة بسبب القيمة البديلة في `wrangler.jsonc` |
 
 الأوامر من دليل OpenNext لـ Workers Builds. جُرّب البناء نفسه على نسخة نظيفة من الفرع بلا أي متغيرات:
 البناء نجح، و`wrangler deploy --dry-run` أظهر كل الربطات، والحجم 1.65 ميغابايت مضغوطاً.
@@ -45,13 +45,13 @@ Workers & Pages ← `nidaa-web` ← Settings ← Build ← Connect ← GitHub �
 git pull
 cd web && npm ci
 npx wrangler login
-export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://u:p@127.0.0.1:5432/x
-export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_WORKER=postgres://u:p@127.0.0.1:5432/x
 npm run cf:deploy
 ```
 
-القيمتان في `export` وهميتان: يطلبهما أداة النشر للتشغيل المحلي فقط ولا تُرفعان. القاعدة الحقيقية
-يصلها Worker عبر Hyperdrive. ثم: `npx wrangler secret put RESEND_API_KEY` حين يجهز حساب Resend.
+أمر النشر يشغّل محاكاة محلية للربطات، وwrangler يطلب لها عنواناً محلياً لكل ربطة Hyperdrive. لذلك
+في `wrangler.jsonc` قيمة `localConnectionString` بديلة (لا قاعدة خلفها ولا تُرفع)، ويتقدم عليها متغير
+`CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING>` عند التشغيل المحلي على قاعدة حقيقية.
+القاعدة الحقيقية يصلها Worker عبر Hyperdrive. ثم: `npx wrangler secret put RESEND_API_KEY` حين يجهز حساب Resend.
 
 ## ما الذي يعمل أين
 
