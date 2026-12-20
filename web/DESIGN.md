@@ -3,7 +3,7 @@ version: alpha
 name: nidaa-app-design
 description: >-
   واجهة عربية أولاً (RTL) لمنتج يُباع للمطاعم والمقاهي: خلفية زنكية فاتحة، ولون واحد مميز (أخضر مزرق)،
-  وخطوط النظام بلا تحميل خارجي، وزوايا مستديرة متوسطة. الموقع التسويقي ولوحة التحكم وصفحات العميل
+  وخط Readex Pro، وزوايا مستديرة متوسطة. الموقع التسويقي ولوحة التحكم وصفحات العميل
   تشترك في هذه الرموز. مكتوب بصيغة DESIGN.md (github.com/VoltAgent/awesome-design-md)، والقيم من الكود
   نفسه (src/app/globals.css وأصناف Tailwind)، لا من علامة تجارية أخرى. ألوان zinc وemerald وteal
   معرّفة في Tailwind 4 بصيغة OKLCH، والقيم السداسية هنا تقريبية؛ المرجع اسم الصنف.
@@ -26,7 +26,7 @@ colors:
   focus: "#0f766e"        # :focus-visible ring, 2px with 2px offset (globals.css)
 
 typography:
-  family: system-ui, "Segoe UI", Tahoma, "Noto Sans Arabic", "Geeza Pro", sans-serif
+  family: "Readex Pro", system-ui, "Segoe UI", Tahoma, "Noto Sans Arabic", "Geeza Pro", sans-serif
   display:
     fontSize: 48px   # text-5xl، و36px على الجوال
     fontWeight: 700
@@ -90,7 +90,11 @@ components:
 
 ## Typography
 
-- خطوط النظام فقط (لا Google Fonts ولا ملفات خطوط): أسرع، ولا طلب لخدمة خارجية، وتدعم العربية في كل جهاز.
+- Readex Pro (رخصة SIL OFL، الملف `public/fonts/readex-pro-OFL.txt`) مستضاف على نطاقنا: لا طلب لخدمة خطوط خارجية. خط متغير، فملف
+  واحد لكل لغة (عربي 22KB ولاتيني 31KB) يغطي كل الأوزان، و`unicode-range` يجلب فقط ما تحتاجه الصفحة. يُحمَّل مبكراً من
+  `layout.tsx` ويظهر خط النظام حتى يكتمل (`font-display: swap`).
+- لماذا خط ويب لا خط النظام: خطوط الأنظمة تختلف (أندرويد يعرض خطاً نسخياً تقليدياً، ولينكس DejaVu)، فيصير الشكل غير ثابت.
+  قورن مع IBM Plex Sans Arabic وTajawal وAlmarai وCairo وNoto Kufi Arabic وAlexandria، واختير Readex Pro لوضوحه وخفته.
 - **لا letter-spacing على النص العربي** (يفصل الحروف المتصلة). التضييق مسموح للأرقام فقط.
 - `text-balance` للعناوين و`text-pretty` للفقرات، حتى لا تبقى كلمة وحيدة في سطر.
 
