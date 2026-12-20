@@ -16,7 +16,7 @@
 | إعدادا Hyperdrive `nidaa-app` و`nidaa-worker` (التخزين المؤقت معطّل) ومعرّفاهما في `wrangler.jsonc` | تم |
 | الأسرار `AUTH_SECRET` و`WEBHOOK_SECRET_KEY` و`VAPID_PRIVATE_KEY` في Worker `nidaa-web` | تم |
 | خطة Workers Paid (5$ شهرياً) | مفعّلة (تحققت من اشتراكات الحساب عبر API) |
-| `RESEND_API_KEY` (دخول المالك بالبريد) | **ناقص**: يحتاج حساب Resend وتوثيق `demeure.vip` فيه |
+| `RESEND_API_KEY` (دخول المالك بالبريد) | تم: النطاق `demeure.vip` موثّق في Resend (منطقة eu-west-1، تتبّع الفتح والنقر معطّل)، وسجلات DKIM وSPF وMX وDMARC (`p=none`) في Cloudflare، والمفتاح في الـ Worker مفتاح إرسال فقط مقيّد بالنطاق |
 | النطاق `app.demeure.vip` | مربوط بـ Worker `nidaa-web` (Custom Domain، الشهادة تلقائية من Cloudflare) |
 | أمر النشر نفسه | **ناقص**: رفع الملفات الثابتة يفشل من بيئة Claude السحابية (401) لأن وسيطها يستبدل مفتاح الرفع المؤقت. الحل: Cloudflare يبني من GitHub (Workers Builds، أدناه)، أو من جهاز عادي |
 
