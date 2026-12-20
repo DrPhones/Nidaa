@@ -17,7 +17,7 @@
 | vercel-labs/skills | 97dc068369c333513f644050f39315cb745d73d4 | MIT | مهارة find-skills | أداة `npx skills` نفسها |
 | nextlevelbuilder/ui-ux-pro-max-skill | babcba7506f82f64221d38b2899698dcd046bced (طوبق مع 2d52958 في 2026-12-20: نفس الملفات) | MIT | مهارة ui-ux-pro-max مع بياناتها وسكربتات البحث (Python، بلا شبكة) | اختباراتها والمهارات الأخرى في المستودع |
 | cloudflare/security-audit-skill | ff8913ca900023b4b50b7d0db54fb9c321d7d29f | MIT | مهارة security-audit ومراجعها وسكربتاتها (Node) | ملفات الاختبار وbench. ملاحظة: `delegate/run-agents.cjs` يشغّل وكلاء CLI آخرين محلياً عند طلب التفويض فقط |
-| msitarzewski/agency-agents | dca2ec4dfad654e7e0b355786aa79566ecdeb7d1 | MIT | 19 وكيلاً مختاراً لهذا المشروع (هندسة، أمن، اختبار، تصميم، منتج) | بقية ~350 وكيلاً: تحميلها كلها يملأ قائمة الوكلاء في كل جلسة. التعديل الوحيد: حقل name صار اسم الملف |
+| msitarzewski/agency-agents | dca2ec4dfad654e7e0b355786aa79566ecdeb7d1 | MIT | 22 وكيلاً مختاراً لهذا المشروع (هندسة، أمن، اختبار، تصميم، منتج). أُضيف لاحقاً للمراجعة الشاملة: design-persona-walkthrough وtesting-evidence-collector وsecurity-ai-generated-code-auditor | بقية ~350 وكيلاً: تحميلها كلها يملأ قائمة الوكلاء في كل جلسة. التعديل الوحيد: حقل name صار اسم الملف |
 
 ## لم يُثبَّت في المستودع، ولماذا
 
