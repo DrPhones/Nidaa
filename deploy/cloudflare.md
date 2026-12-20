@@ -15,6 +15,7 @@
 | إغلاق مخطط `public` عن `anon` و`authenticated` (واجهة Supabase التلقائية لا ترى الجداول) | تم |
 | إعدادا Hyperdrive `nidaa-app` و`nidaa-worker` (التخزين المؤقت معطّل) ومعرّفاهما في `wrangler.jsonc` | تم |
 | الأسرار `AUTH_SECRET` و`WEBHOOK_SECRET_KEY` و`VAPID_PRIVATE_KEY` في Worker `nidaa-web` | تم |
+| خطة Workers Paid (5$ شهرياً) | مفعّلة (تحققت من اشتراكات الحساب عبر API) |
 | `RESEND_API_KEY` (دخول المالك بالبريد) | **ناقص**: يحتاج حساب Resend وتوثيق `demeure.vip` فيه |
 | أمر النشر نفسه | **ناقص**: رفع الملفات الثابتة يفشل من بيئة Claude السحابية (401) لأن وسيطها يستبدل مفتاح الرفع المؤقت. يُشغَّل من جهاز عادي (أدناه) |
 
