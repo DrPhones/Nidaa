@@ -11,16 +11,18 @@ body {
   font-family: var(--font-sans);
 }
 
-/* Marketing page: the sample notification bobs gently (only without reduced motion). */
-@keyframes nudge {
-  0%,
-  100% {
-    transform: translateY(0);
+@layer base {
+  /* Anchors and keyboard focus stop below sticky headers instead of under them. */
+  html {
+    scroll-padding-top: 5rem;
   }
-  50% {
-    transform: translateY(-4px);
+  /* One visible focus ring everywhere; components with their own ring set outline-none. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
   }
 }
+
 
 @layer components {
   .input {

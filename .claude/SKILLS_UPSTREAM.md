@@ -15,7 +15,7 @@
 | DietrichGebert/ponytail | c01848810e995f356b91dfcf5d1d24fa8c5dda67 | MIT | 7 مهارات ponytail* | الـ hooks وسطر الحالة (تشغّل كوداً في كل جلسة) |
 | upstash/context7 | c06841ef69327d3007203e249266ce7597d96f79 | MIT | مهارتا context7-mcp وfind-docs، وخادم MCP في `.mcp.json` | الإضافات لأدوات أخرى |
 | vercel-labs/skills | 97dc068369c333513f644050f39315cb745d73d4 | MIT | مهارة find-skills | أداة `npx skills` نفسها |
-| nextlevelbuilder/ui-ux-pro-max-skill | babcba7506f82f64221d38b2899698dcd046bced | MIT | مهارة ui-ux-pro-max مع بياناتها وسكربتات البحث (Python، بلا شبكة) | اختباراتها والمهارات الأخرى في المستودع |
+| nextlevelbuilder/ui-ux-pro-max-skill | babcba7506f82f64221d38b2899698dcd046bced (طوبق مع 2d52958 في 2026-12-20: نفس الملفات) | MIT | مهارة ui-ux-pro-max مع بياناتها وسكربتات البحث (Python، بلا شبكة) | اختباراتها والمهارات الأخرى في المستودع |
 | cloudflare/security-audit-skill | ff8913ca900023b4b50b7d0db54fb9c321d7d29f | MIT | مهارة security-audit ومراجعها وسكربتاتها (Node) | ملفات الاختبار وbench. ملاحظة: `delegate/run-agents.cjs` يشغّل وكلاء CLI آخرين محلياً عند طلب التفويض فقط |
 | msitarzewski/agency-agents | dca2ec4dfad654e7e0b355786aa79566ecdeb7d1 | MIT | 19 وكيلاً مختاراً لهذا المشروع (هندسة، أمن، اختبار، تصميم، منتج) | بقية ~350 وكيلاً: تحميلها كلها يملأ قائمة الوكلاء في كل جلسة. التعديل الوحيد: حقل name صار اسم الملف |
 
@@ -23,7 +23,9 @@
 
 | المصدر | السبب | إن أردته على جهازك |
 |---|---|---|
-| Leonxlnx/taste-skill | حجمه 122 ميجابايت (صور وأيقونات)، ويشغّل hook في كل جلسة | داخل Claude Code: `/plugin marketplace add Leonxlnx/taste-skill` ثم ثبّته من `/plugin` |
+| Leonxlnx/taste-skill | حجمه 122 ميجابايت (صور وأيقونات)، ويشغّل hook في كل جلسة. قواعده (2.6.0، bada7b7) طُبّقت يدوياً على الموقع التسويقي دون تشغيل سكربتاته | داخل Claude Code: `/plugin marketplace add Leonxlnx/taste-skill` ثم ثبّته من `/plugin` |
 | thedotmack/claude-mem | يسجّل محادثاتك ويرسلها لنموذج لتلخيصها، ويشغّل خدمة خلفية وhooks في كل جلسة. قرار خصوصية يخصك | داخل Claude Code: `/plugin marketplace add thedotmack/claude-mem` ثم ثبّته من `/plugin` |
 | xtool-org/xtool | ليس مهارة؛ أداة بناء iOS تحتاج Xcode SDK على جهاز غير Apple (مخالف لرخصة Apple) | لا يُنصح به؛ استخدم Codemagic للبناء |
+| google/elephant-goldfish-model | استُخدمت طريقته فقط (مراجعون مستقلون بلا سياق المحادثة، بدرجات Blocker/Major/Nit) لمراجعة الموقع التسويقي في 2026-12-20؛ لم يُنسخ منه ملف | داخل Claude Code: `claude plugin marketplace add google/elephant-goldfish-model` ثم `claude plugin install egm@egm` |
+| VoltAgent/awesome-design-md | ملفاته تحليل لعلامات تجارية حقيقية؛ نسخ أحدها يقلّد علامة غيرنا. أُخذت الصيغة فقط لكتابة `web/DESIGN.md` بقيم مشروعنا | يُقرأ كمرجع للصيغة فقط |
 | anthropics/claude-code-security-review | الأمر `/security-review` مدمج في Claude Code أصلاً. الـ GitHub Action يحتاج مفتاح ANTHROPIC_API_KEY في أسرار المستودع ودقائق Actions | يُضاف بعد ضبط ميزانية Actions ووضع المفتاح في GitHub Secrets |
