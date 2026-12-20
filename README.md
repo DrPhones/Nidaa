@@ -22,7 +22,7 @@
 | سجل العمليات (موظفون، أسعار، مكافآت) وصفحة الخصوصية للعميل | مبني ومختبر |
 | إضافة البطاقة إلى Apple Wallet وGoogle Wallet | متوقف: يحتاج حسابَي مطوّر وشهادات |
 | تصدير بيانات المنشأة (ملف JSON للمالك، بلا أسرار) | مبني ومختبر |
-| النشر على Cloudflare Workers: [deploy/cloudflare.md](deploy/cloudflare.md) | يعمل محلياً على بيئة Workers (كل مسارات E2E ناجحة)؛ ينتظر قاعدة Neon وتوكن Cloudflare وخطة Workers Paid |
+| النشر على Cloudflare Workers: [deploy/cloudflare.md](deploy/cloudflare.md) | القاعدة (Supabase) والترحيلات وHyperdrive والأسرار جاهزة؛ يبقى أمر النشر من جهاز عادي ومفتاح Resend |
 | النشر على Railway: [deploy/railway.md](deploy/railway.md) | الإعداد جاهز؛ ينتظر اختيار خطة Railway وسجلات النطاق |
 | ملفات النشر (Docker Compose، HTTPS تلقائي، نسخ يومي): [deploy/README.md](deploy/README.md) | مبنية؛ انظر نتيجة التشغيل المحلي في الـ PR |
 

@@ -1,8 +1,36 @@
 # النشر على Cloudflare Workers
 
-التطبيق يعمل على Cloudflare Workers عبر `@opennextjs/cloudflare`. القاعدة PostgreSQL على Neon
-(فرانكفورت، `aws-eu-central-1`، أقرب منطقة للسعودية)، ويصل إليها Cloudflare عبر Hyperdrive.
+التطبيق يعمل على Cloudflare Workers عبر `@opennextjs/cloudflare`. القاعدة PostgreSQL على Supabase
+(فرانكفورت، `eu-central-1`، أقرب منطقة للسعودية)، ويصل إليها Cloudflare عبر Hyperdrive.
 بقيت القاعدة PostgreSQL لأن عزل المنشآت مبني على RLS، وD1 (SQLite) لا يدعمه.
+(كُتب الدليل أولاً لـ Neon؛ تعذّر الدخول لحساب Neon فاستُخدم Supabase. الخطوات نفسها مع فرق الأدوار أدناه.)
+
+## الحالة الحالية (2026-12-20)
+
+| الخطوة | الحالة |
+| --- | --- |
+| مشروع Supabase `nidaa` (فرانكفورت، المجاني) | تم |
+| الأدوار `nidaa_owner` و`nidaa_app` و`nidaa_worker` (بلا superuser ولا BYPASSRLS) ومهلاتها | تم |
+| الترحيلات الـ 13 (بدور `nidaa_owner`، المجاميع مطابقة لـ `migrate.ts`) | تم |
+| إغلاق مخطط `public` عن `anon` و`authenticated` (واجهة Supabase التلقائية لا ترى الجداول) | تم |
+| إعدادا Hyperdrive `nidaa-app` و`nidaa-worker` (التخزين المؤقت معطّل) ومعرّفاهما في `wrangler.jsonc` | تم |
+| الأسرار `AUTH_SECRET` و`WEBHOOK_SECRET_KEY` و`VAPID_PRIVATE_KEY` في Worker `nidaa-web` | تم |
+| `RESEND_API_KEY` (دخول المالك بالبريد) | **ناقص**: يحتاج حساب Resend وتوثيق `demeure.vip` فيه |
+| أمر النشر نفسه | **ناقص**: رفع الملفات الثابتة يفشل من بيئة Claude السحابية (401) لأن وسيطها يستبدل مفتاح الرفع المؤقت. يُشغَّل من جهاز عادي (أدناه) |
+
+### النشر من جهازك (مرة واحدة)
+
+```
+git pull
+cd web && npm ci
+npx wrangler login
+export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://u:p@127.0.0.1:5432/x
+export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_WORKER=postgres://u:p@127.0.0.1:5432/x
+npm run cf:deploy
+```
+
+القيمتان في `export` وهميتان: يطلبهما أداة النشر للتشغيل المحلي فقط ولا تُرفعان. القاعدة الحقيقية
+يصلها Worker عبر Hyperdrive. ثم: `npx wrangler secret put RESEND_API_KEY` حين يجهز حساب Resend.
 
 ## ما الذي يعمل أين
 
@@ -29,8 +57,8 @@
 
 الخطة المجانية تسمح بـ 10ms من المعالج لكل طلب و100 ألف طلب واستعلام Hyperdrive يومياً، وشاشة واحدة
 تتحدث كل ثانيتين تقارب هذا الحد وحدها. لذلك الخطة الواقعية **Workers Paid (5$ شهرياً)**.
-Neon المجاني: 100 ساعة حوسبة (CU-hour) شهرياً لكل مشروع، أي نحو 13 ساعة نشاط يومياً بأصغر حجم؛ إن
-تجاوزها توقفت القاعدة حتى الشهر التالي. فرع واحد بساعات عمل معتادة قريب من الحد، فراقب الاستهلاك.
+Supabase المجاني: مساحة قاعدة صغيرة، ويُوقَف المشروع بعد أسبوع بلا نشاط (يُستأنف من لوحة Supabase).
+مع التجربة الفعلية في الفرع يبقى نشطاً؛ قبل البيع لمنشآت أخرى انقل لخطة مدفوعة أو قاعدة أخرى.
 
 ## الإعداد مرة واحدة
 
@@ -43,6 +71,9 @@ Workers Scripts وWorkers Routes وHyperdrive وDurable Objects (يُحفظ في
    -v worker_password=...`، كل واحدة 32 حرفاً عشوائياً على الأقل). لا تستخدم أدوار لوحة Neon للتطبيق:
    أدوار اللوحة أعضاء في `neon_superuser` وتتجاوز RLS. ثم الترحيلات:
    `MIGRATION_DATABASE_URL=<nidaa_owner> npm run db:migrate`.
+   **على Supabase (المستخدم حالياً):** الخطوات نفسها، مع: `grant nidaa_owner to postgres` ليستطيع
+   `postgres` تنفيذ الترحيلات بدوره، و`revoke usage on schema public from public, anon, authenticated`
+   حتى لا تكشف واجهة Supabase التلقائية الجداول.
 2. **Hyperdrive:** إعدادان، والتخزين المؤقت معطّل في الاثنين (النتائج تعتمد على إعدادات المعاملة):
    ```
    npx wrangler hyperdrive create nidaa-app --connection-string="$APP_URL_NIDAA_APP" --caching-disabled
@@ -81,4 +112,6 @@ Workers Scripts وWorkers Routes وHyperdrive وDurable Objects (يُحفظ في
   الداخلية، فالأثر محدود.
 - **روابط الإشعارات:** تُقبل فقط خدمات إشعارات المتصفحات (Google وMozilla وMicrosoft وApple)،
   فلا يستطيع أحد توجيه الخادم إلى عنوان من اختياره.
-- **حصة Neon المجانية:** راقب ساعات الحوسبة؛ عند تجاوزها تتوقف القاعدة حتى الشهر التالي.
+- **Supabase المجاني:** يتوقف المشروع بعد أسبوع بلا نشاط، والنسخ الاحتياطي فيه محدود؛ لا تُدخل بيانات
+  منشأة حقيقية قبل خطة نسخ واستعادة مجرّبة. أدوار Supabase الافتراضية (`postgres`، `service_role`)
+  تتجاوز RLS؛ التطبيق لا يستخدمها.

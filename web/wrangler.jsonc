@@ -15,8 +15,8 @@
   // Hyperdrive configs (ids are not secrets; the database passwords live in Hyperdrive).
   // Caching must stay disabled on both: answers depend on per-transaction settings (RLS).
   "hyperdrive": [
-    { "binding": "HYPERDRIVE", "id": "REPLACE_WITH_APP_HYPERDRIVE_ID" },
-    { "binding": "HYPERDRIVE_WORKER", "id": "REPLACE_WITH_WORKER_HYPERDRIVE_ID" }
+    { "binding": "HYPERDRIVE", "id": "5792af61d4ce40619db150897987b959" },
+    { "binding": "HYPERDRIVE_WORKER", "id": "00e5fab78140496eb9785a7e5c6f1214" }
   ],
   "durable_objects": { "bindings": [{ "name": "JOB_SCHEDULER", "class_name": "JobScheduler" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["JobScheduler"] }],
@@ -25,7 +25,11 @@
   "vars": {
     "APP_URL": "https://app.demeure.vip",
     "TRUST_PROXY": "1",
-    "CLIENT_IP_HEADER": "cf-connecting-ip"
+    "CLIENT_IP_HEADER": "cf-connecting-ip",
+    // Public: browsers receive it to subscribe. The private key is a secret.
+    "VAPID_PUBLIC_KEY": "BDt5aoceej04nPL_G3UtbdCNtgUo2FRBZV2Spo9kMm8jxGOfGh6rzv5PDh8tAxaMw0hIYClsQy9X2T7h5fkoep0",
+    "VAPID_SUBJECT": "https://app.demeure.vip",
+    "EMAIL_FROM": "no-reply@demeure.vip"
   },
   "observability": { "enabled": true }
 }
