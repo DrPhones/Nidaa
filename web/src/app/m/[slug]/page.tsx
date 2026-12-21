@@ -144,6 +144,8 @@ function CardItem({ item, slug }: ItemProps) {
 // ---- Layout: classic list, like a printed menu ----
 
 function ListItem({ item, slug }: ItemProps) {
+  // A plain item keeps to two lines: its English name shares the line of the quantity buttons.
+  const plain = !item.descriptionAr && item.options.length === 0;
   return (
     <li className="flex items-start gap-3 border-b border-dashed border-zinc-300 py-4 last:border-b-0">
       {item.photoVersion !== null && <Photo item={item} slug={slug} width={64} height={64} className="h-16 w-16 shrink-0 rounded-lg" />}
@@ -154,13 +156,14 @@ function ListItem({ item, slug }: ItemProps) {
           <span aria-hidden="true" className="min-w-4 flex-1 -translate-y-1 border-b border-dotted border-zinc-400" />
           <Price item={item} />
         </div>
+        {!plain && <EnglishName item={item} />}
         {item.descriptionAr && <p className="text-sm leading-relaxed text-zinc-700">{item.descriptionAr}</p>}
         <Sizes item={item} />
         <Addons item={item} />
         {/* The quantity buttons sit under the name line, so a long name keeps the full width. */}
         <div className="flex items-end justify-between gap-2">
           <div className="flex min-w-0 flex-col gap-1">
-            <EnglishName item={item} />
+            {plain && <EnglishName item={item} />}
             <Notes item={item} />
           </div>
           {!item.soldOut && <AddToCart itemId={item.id} name={item.nameAr} />}
