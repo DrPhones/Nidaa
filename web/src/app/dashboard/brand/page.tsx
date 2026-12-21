@@ -5,10 +5,10 @@ import { ActionForm } from "@/components/action-form";
 import { brandStyle, getBranding } from "@/server/branding";
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
-import { removeLogoAction, setBrandColorAction } from "./actions";
+import { removeLogoAction, setBrandColorAction, setTaglineAction } from "./actions";
 import { LogoForm } from "./logo-form";
 
-export const metadata: Metadata = { title: "الشعار واللون" };
+export const metadata: Metadata = { title: "الشعار والعبارة واللون" };
 
 const DEFAULT_COLOR = "#0f766e";
 
@@ -20,8 +20,8 @@ async function Brand() {
   return (
     <div className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-bold">الشعار واللون</h1>
-        <p className="text-sm text-zinc-600">يظهران للعميل في صفحة المنيو وصفحة طلبه وبطاقة الأختام.</p>
+        <h1 className="text-2xl font-bold">الشعار والعبارة واللون</h1>
+        <p className="text-sm text-zinc-600">تظهر للعميل في صفحة المنيو وصفحة طلبه وبطاقة الأختام.</p>
       </header>
 
       <section className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4">
@@ -39,6 +39,18 @@ async function Brand() {
         )}
         <LogoForm />
         <p className="text-xs text-zinc-500">PNG أو JPEG أو WebP. نصغّره تلقائياً إلى 512 بكسل.</p>
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4">
+        <h2 className="font-semibold">العبارة</h2>
+        {/* The key remounts the form after a save, so the field shows the saved text. */}
+        <ActionForm action={setTaglineAction} className="flex flex-col gap-3" key={branding.tagline ?? ""}>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">عبارة تظهر تحت اسم المنشأة في المنيو (اختياري)</span>
+            <input name="tagline" maxLength={120} defaultValue={branding.tagline ?? ""} placeholder="مثل: قهوة مختصة تُحمَّص كل صباح" className="input" />
+          </label>
+          <button className="btn-primary self-start">حفظ العبارة</button>
+        </ActionForm>
       </section>
 
       <section className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4">

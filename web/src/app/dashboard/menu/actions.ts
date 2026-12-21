@@ -7,7 +7,8 @@ import { requireOwner } from "@/server/dal";
 import { ClaudeMenuExtractor } from "@/server/claude-menu-extractor";
 import { getPool } from "@/server/db/pool";
 import { ITEMS, SECTIONS, arabicCount, arabicNoun } from "@/lib/arabic-count";
-import { decimalField, integerField } from "@/lib/digits";
+import { decimalField, integerField, normalizeDecimalInput } from "@/lib/digits";
+import { MAX_ITEM_PHOTO_BYTES, MAX_ITEM_PHOTOS } from "@/server/images";
 import {
   MAX_IMAGE_BYTES,
   MAX_IMAGES,
@@ -16,12 +17,16 @@ import {
   MenuImportError,
   detectImageType,
   importMenuFromImages,
+  importMenuFromUrl,
+  type ImportResult,
   type MenuImage,
 } from "@/server/menu-import";
 import {
   MAX_ADDONS_PER_ITEM,
   MAX_SIZES_PER_ITEM,
+  MAX_PRICES_PER_CONFIRM,
   addOption,
+  confirmImportedPrices,
   createItem,
   createSection,
   deleteItem,
@@ -29,8 +34,11 @@ import {
   deleteSection,
   itemInputSchema,
   optionInputSchema,
+  priceSchema,
   publishAllDrafts,
+  removeItemPhoto,
   sectionInputSchema,
+  setItemPhoto,
   setItemPublished,
   setItemSoldOut,
   updateItem,
@@ -169,7 +177,7 @@ export async function publishAllAction(): Promise<ActionState> {
   const published = result.published > 0 ? `نُشر ${arabicCount(result.published, ITEMS)}. ` : "";
   const left =
     result.leftNeedingReview > 0
-      ? `بقي في المسودات ${arabicCount(result.leftNeedingReview, ITEMS)} بسعر يحتاج مراجعتك: افتح «تعديل» واحفظ السعر ثم انشر.`
+      ? `بقي في المسودات ${arabicCount(result.leftNeedingReview, ITEMS)} بسعر ينتظر اعتمادك من «راجع الأسعار».`
       : "";
   return { ok: true, message: `${published}${left}`.trim() };
 }
@@ -193,39 +201,67 @@ function inSections(n: number): string {
 const IMPORT_MESSAGES: Record<string, string> = {
   daily_limit: `وصلت إلى حد ${MAX_IMPORTS_PER_DAY} استيرادات في اليوم. حاول غداً.`,
   not_configured: "خدمة الاستيراد غير مفعّلة على الخادم بعد.",
-  refused: "تعذّر قراءة هذه الصورة. جرّب صورة أخرى للمنيو.",
-  unreadable: "لم نجد أصنافاً واضحة في الصورة. صوّر المنيو بوضوح أكثر.",
-  too_long: "المنيو طويل على استيراد واحد. استورد صفحاته على دفعتين.",
-  too_many_items: "عدد الأصناف كبير جداً. استورد صفحات المنيو على دفعتين.",
+  refused: "تعذّرت قراءة هذا المنيو. جرّب صوراً أخرى أو رابطاً آخر.",
+  unreadable: "لم نجد أصنافاً واضحة. صوّر المنيو بوضوح أكثر، أو تأكد أن الرابط يفتح صفحة المنيو نفسها.",
+  too_long: "المنيو طويل على استيراد واحد. استورده على دفعتين.",
+  too_many_items: "عدد الأصناف كبير جداً. استورد المنيو على دفعتين.",
   busy: "الخدمة مشغولة الآن. حاول بعد دقيقة.",
   unavailable: "الخدمة غير متاحة الآن. حاول بعد قليل.",
   invalid_image: "تعذّر قراءة الصورة. جرّب صورة JPEG أو PNG أوضح.",
+  invalid_url: "الرابط غير صحيح. انسخ رابط صفحة المنيو كاملاً، مثل https://example.com/menu",
+  link_unreadable: "تعذّر فتح الرابط. تأكد أنه يفتح بلا تسجيل دخول، أو استورد المنيو من صور.",
 };
 
-export async function importMenuAction(_: ActionState, formData: FormData): Promise<ActionState> {
-  const auth = await requireOwner();
-  const files = formData.getAll("photo").filter((f): f is File => f instanceof File && f.size > 0);
-  if (files.length === 0) return { message: "اختر صورة المنيو" };
-  if (files.length > MAX_IMAGES) return { message: `حتى ${MAX_IMAGES} صور في الاستيراد الواحد.` };
-  if (files.some((f) => f.size > MAX_IMAGE_BYTES) || files.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_IMAGE_BYTES) {
-    return { message: "الصور كبيرة. صغّرها أو صوّر أجزاء أقل من المنيو." };
-  }
-  const images: MenuImage[] = [];
-  for (const file of files) {
-    const data = Buffer.from(await file.arrayBuffer());
-    const mediaType = detectImageType(data);
-    if (!mediaType) return { message: "أحد الملفات ليس صورة JPEG أو PNG أو WebP." };
-    images.push({ data, mediaType });
-  }
+function importOutcome(result: ImportResult): ActionState {
+  if (!result.ok) return { message: IMPORT_MESSAGES[result.reason] };
+  const photos = result.photos > 0 ? `، ومعها ${result.photos === 1 ? "صورة واحدة" : `${result.photos} صور`} للأصناف` : "";
+  return {
+    ok: true,
+    message: `أُضيف ${arabicCount(result.items, ITEMS)} كمسودات في ${inSections(result.sections)}${photos}. راجع الأسعار ثم انشر.`,
+  };
+}
 
-  let extractor: ClaudeMenuExtractor;
+function newExtractor(): ClaudeMenuExtractor | ActionState {
   try {
-    extractor = new ClaudeMenuExtractor();
+    return new ClaudeMenuExtractor();
   } catch (error) {
     if (error instanceof MenuImportError) return { message: IMPORT_MESSAGES[error.code] };
     throw error;
   }
+}
 
+/**
+ * Imports a menu from photos. Each photo may come with a small display copy
+ * («thumb», same order): when the photo shows one dish, that copy becomes the
+ * item's photo. A missing or bad display copy never fails the import.
+ */
+export async function importMenuAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const files = formData.getAll("photo").filter((f): f is File => f instanceof File && f.size > 0);
+  if (files.length === 0) return { message: "اختر صور المنيو" };
+  if (files.length > MAX_IMAGES) return { message: `حتى ${MAX_IMAGES} صورة في الاستيراد الواحد.` };
+  if (files.some((f) => f.size > MAX_IMAGE_BYTES) || files.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_IMAGE_BYTES) {
+    return { message: "الصور كبيرة. صغّرها أو استورد عدداً أقل في المرة." };
+  }
+  const thumbs = formData.getAll("thumb").filter((f): f is File => f instanceof File);
+  const paired = thumbs.length === files.length;
+  const images: MenuImage[] = [];
+  for (const [index, file] of files.entries()) {
+    const data = Buffer.from(await file.arrayBuffer());
+    const mediaType = detectImageType(data);
+    if (!mediaType) return { message: "أحد الملفات ليس صورة JPEG أو PNG أو WebP." };
+    const image: MenuImage = { data, mediaType };
+    const thumb = paired ? thumbs[index] : undefined;
+    if (thumb && thumb.size > 0 && thumb.size <= MAX_ITEM_PHOTO_BYTES) {
+      const thumbData = Buffer.from(await thumb.arrayBuffer());
+      const thumbType = detectImageType(thumbData);
+      if (thumbType) image.thumb = { data: thumbData, mediaType: thumbType };
+    }
+    images.push(image);
+  }
+
+  const extractor = newExtractor();
+  if (!(extractor instanceof ClaudeMenuExtractor)) return extractor;
   const result = await importMenuFromImages(
     getPool(),
     { establishmentId: auth.active.establishmentId, userId: auth.userId },
@@ -233,9 +269,86 @@ export async function importMenuAction(_: ActionState, formData: FormData): Prom
     extractor,
   );
   refresh();
-  if (!result.ok) return { message: IMPORT_MESSAGES[result.reason] };
+  return importOutcome(result);
+}
+
+/** Imports the menu shown at a web address (a page or a PDF). */
+export async function importMenuUrlAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const url = formData.get("url");
+  if (typeof url !== "string" || url.trim() === "") return { message: "الصق رابط المنيو" };
+  const extractor = newExtractor();
+  if (!(extractor instanceof ClaudeMenuExtractor)) return extractor;
+  const result = await importMenuFromUrl(
+    getPool(),
+    { establishmentId: auth.active.establishmentId, userId: auth.userId },
+    url,
+    extractor,
+  );
+  refresh();
+  return importOutcome(result);
+}
+
+export async function setItemPhotoAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const id = idSchema.safeParse(formData.get("itemId"));
+  if (!id.success) return { message: "صنف غير معروف" };
+  const file = formData.get("photo");
+  if (!(file instanceof File) || file.size === 0) return { message: "اختر صورة الصنف" };
+  if (file.size > MAX_ITEM_PHOTO_BYTES) return { message: "الصورة كبيرة. جرّب صورة أخرى." };
+  const result = await setItemPhoto(getPool(), auth.active.establishmentId, id.data, Buffer.from(await file.arrayBuffer()));
+  refresh();
+  if (result.ok) return { ok: true, message: "حُفظت الصورة" };
+  const messages = {
+    too_big: "الصورة كبيرة. جرّب صورة أخرى.",
+    not_an_image: "الملف ليس صورة PNG أو JPEG أو WebP.",
+    not_found: "الصنف غير موجود",
+    too_many: `وصلت إلى حد ${MAX_ITEM_PHOTOS} صورة للمنيو. احذف صورة قبل إضافة أخرى.`,
+  } as const;
+  return { message: messages[result.reason] };
+}
+
+export async function removeItemPhotoAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const id = idSchema.safeParse(formData.get("itemId"));
+  if (!id.success) return { message: "صنف غير معروف" };
+  await removeItemPhoto(getPool(), auth.active.establishmentId, id.data);
+  refresh();
+  return { ok: true, message: "حُذفت الصورة" };
+}
+
+/**
+ * The review screen: every field named «price:<item id>» is a price the owner
+ * saw and left or corrected. Empty fields are skipped (those items stay in
+ * review). With the «publish» button the confirmed items go live at once.
+ */
+export async function confirmPricesAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const entries: { itemId: string; price: string }[] = [];
+  let skipped = 0;
+  for (const [name, value] of formData.entries()) {
+    if (!name.startsWith("price:") || typeof value !== "string") continue;
+    const id = idSchema.safeParse(name.slice("price:".length));
+    if (!id.success) return { message: "صنف غير معروف" };
+    // Typed on an Arabic keyboard: «١٨» or «٢٥٫٥٠» become 18 and 25.50 before validation.
+    const typed = normalizeDecimalInput(value);
+    if (typed === "") {
+      skipped++;
+      continue;
+    }
+    const price = priceSchema.safeParse(typed);
+    if (!price.success) return { message: `السعر «${value.trim().slice(0, 20)}» غير صحيح. اكتب رقماً مثل 25.50` };
+    entries.push({ itemId: id.data, price: price.data });
+  }
+  if (entries.length === 0) return { message: "اكتب سعراً واحداً على الأقل." };
+  if (entries.length > MAX_PRICES_PER_CONFIRM) return { message: "عدد الأصناف كبير. اعتمدها على دفعتين." };
+  const publish = formData.get("publish") === "1";
+  const result = await confirmImportedPrices(getPool(), auth.active.establishmentId, auth.userId, entries, publish);
+  refresh();
+  const left = skipped > 0 ? ` بقي ${arabicCount(skipped, ITEMS)} بلا سعر.` : "";
+  if (result.confirmed === 0) return { ok: true, message: `لا أسعار جديدة للاعتماد.${left}` };
   return {
     ok: true,
-    message: `أُضيف ${arabicCount(result.items, ITEMS)} كمسودات في ${inSections(result.sections)}. راجع الأسعار ثم انشر.`,
+    message: `${publish ? "اعتُمد ونُشر" : "اعتُمد سعر"} ${arabicCount(result.confirmed, ITEMS)}.${left}`,
   };
 }

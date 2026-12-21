@@ -20,6 +20,7 @@ import {
   updateSectionAction,
 } from "./actions";
 import { ImportForm } from "./import-form";
+import { ItemPhoto } from "./item-photo";
 
 export const metadata: Metadata = { title: "المنيو" };
 
@@ -183,6 +184,12 @@ function ItemRow({ item, sections }: { item: MenuItem; sections: MenuSection[] }
         <p className="mt-1 text-xs text-zinc-500">الحجم: سعره كاملاً. الإضافة: المبلغ الزائد على سعر الصنف.</p>
       </details>
       <details>
+        <summary className="btn-link cursor-pointer py-3">{item.photoVersion !== null ? "الصورة" : "إضافة صورة"}</summary>
+        <div className="mt-2">
+          <ItemPhoto itemId={item.id} name={item.nameAr} version={item.photoVersion} />
+        </div>
+      </details>
+      <details>
         <summary className="btn-link cursor-pointer py-3">تعديل</summary>
         <ActionForm action={updateItemAction} className="mt-3 flex flex-col gap-3">
           <input type="hidden" name="itemId" value={item.id} />
@@ -207,12 +214,16 @@ function DraftsBanner({ sections }: { sections: MenuSection[] }) {
       </h2>
       <p className="text-sm text-zinc-700">
         العملاء لا يرون المسودات حتى تنشرها.
-        {needReview > 0 &&
-          ` منها ${arabicCount(needReview, ITEMS)} بسعر يحتاج مراجعتك؛ الصنف الذي سعره يحتاج مراجعة لا يُنشر حتى تحفظ سعره من «تعديل».`}
+        {needReview > 0 && ` منها ${arabicCount(needReview, ITEMS)} من الاستيراد بسعر ينتظر اعتمادك.`}
       </p>
+      {needReview > 0 && (
+        <Link href="/dashboard/menu/review" className="btn-primary min-h-11 self-start">
+          راجع الأسعار واعتمدها ({needReview})
+        </Link>
+      )}
       {ready > 0 && (
         <ActionForm action={publishAllAction} className="flex flex-col gap-2">
-          <button className="btn-primary min-h-11 self-start">
+          <button className={`${needReview > 0 ? "btn-secondary" : "btn-primary"} min-h-11 self-start`}>
             {needReview > 0 ? `نشر الجاهز (${ready})` : "نشر الكل"}
           </button>
         </ActionForm>
@@ -245,7 +256,7 @@ async function MenuEditor() {
       <DraftsBanner sections={sections} />
 
       <details className="rounded-xl border border-zinc-200 bg-white p-4" open={sections.length === 0}>
-        <summary className="cursor-pointer py-2.5 font-semibold">استيراد المنيو من صورة</summary>
+        <summary className="cursor-pointer py-2.5 font-semibold">أنشئ المنيو تلقائياً: من صور أو من رابط</summary>
         <div className="mt-3">
           <ImportForm />
         </div>

@@ -48,9 +48,10 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   experimental: {
     serverActions: {
-      // Up to 4 menu photos, each shrunk in the browser to about 0.5 MB; 8 MB
-      // leaves room while the import action enforces its own 7.5 MB total.
-      bodySizeLimit: "8mb",
+      // Up to 12 menu photos shrunk in the browser, each with a small display
+      // copy (150 KB at most); 10 MB leaves room while the import action
+      // enforces its own 7.5 MB total for the photos it reads.
+      bodySizeLimit: "10mb",
     },
   },
   partialPrefetching: false,

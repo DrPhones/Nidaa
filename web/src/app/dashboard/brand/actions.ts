@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import type { ActionState } from "@/components/action-form";
-import { MAX_LOGO_BYTES, brandColorSchema, removeLogo, setBrandColor, setLogo } from "@/server/branding";
+import { MAX_LOGO_BYTES, brandColorSchema, removeLogo, setBrandColor, setLogo, setTagline, taglineSchema } from "@/server/branding";
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 
@@ -36,4 +36,14 @@ export async function removeLogoAction(): Promise<ActionState> {
   await removeLogo(getPool(), auth.active.establishmentId);
   refresh();
   return { ok: true, message: "حُذف الشعار" };
+}
+
+/** The line under the shop's name on its customer pages; saving it empty removes it. */
+export async function setTaglineAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const tagline = taglineSchema.safeParse(formData.get("tagline") ?? "");
+  if (!tagline.success) return { message: tagline.error.issues[0]?.message ?? "عبارة غير صحيحة" };
+  await setTagline(getPool(), auth.active.establishmentId, tagline.data);
+  refresh();
+  return { ok: true, message: tagline.data === "" ? "حُذفت العبارة" : "حُفظت العبارة" };
 }

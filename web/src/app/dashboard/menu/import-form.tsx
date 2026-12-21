@@ -1,34 +1,41 @@
 "use client";
 
+import Link from "next/link";
 import { startTransition, useActionState, useState } from "react";
 import type { ActionState } from "@/components/action-form";
-import { importMenuAction } from "./actions";
+import { dishPhoto, shrinkImage } from "@/lib/shrink-image";
+import { importMenuAction, importMenuUrlAction } from "./actions";
 
-const MAX_SIDE = 2000;
 /** Same limit as the server (MAX_IMAGES); the server checks it again. */
-const MAX_PHOTOS = 4;
+const MAX_PHOTOS = 12;
 
 /**
- * Shrinks the photo in the browser (longest side 2000px, JPEG) before upload:
- * faster on mobile data, cheaper to read, and enough for menu text. The server
- * still checks the real file type and size.
+ * The copy the model reads: menu pages need the detail (2000px); with many
+ * photos, which are usually dish photos, 1400px keeps the upload small.
  */
-async function shrink(file: File): Promise<File> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("canvas unavailable");
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-  if (!blob) throw new Error("could not encode image");
+async function readingCopy(file: File, count: number): Promise<File> {
+  const blob = await shrinkImage(file, count <= 4 ? 2000 : 1400, count <= 4 ? 0.85 : 0.8);
   return new File([blob], "menu.jpg", { type: "image/jpeg" });
 }
 
-export function ImportForm() {
+function Outcome({ state, error }: { state: ActionState; error: string | null }) {
+  if (!error && !state.message) return null;
+  const ok = state.ok && !error;
+  return (
+    <div className="flex flex-col gap-2">
+      <p role="alert" className={`text-sm ${ok ? "text-emerald-700" : "text-red-700"}`}>
+        {error ?? state.message}
+      </p>
+      {ok && (
+        <Link href="/dashboard/menu/review" className="btn-primary self-start">
+          راجع الأسعار وانشر
+        </Link>
+      )}
+    </div>
+  );
+}
+
+function PhotosForm() {
   const [state, formAction, pending] = useActionState(importMenuAction, {} as ActionState);
   const [preparing, setPreparing] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -43,31 +50,33 @@ export function ImportForm() {
         const input = event.currentTarget.elements.namedItem("photo") as HTMLInputElement;
         const files = [...(input.files ?? [])];
         if (files.length === 0) {
-          setLocalError("اختر صورة المنيو");
+          setLocalError("اختر صور المنيو");
           return;
         }
         if (files.length > MAX_PHOTOS) {
-          setLocalError(`اختر حتى ${MAX_PHOTOS} صور.`);
+          setLocalError(`اختر حتى ${MAX_PHOTOS} صورة في المرة.`);
           return;
         }
         setPreparing(true);
-        let photos: File[];
+        const data = new FormData();
         try {
-          photos = await Promise.all(files.map(shrink));
+          // Two copies of each photo, in the same order: one to read, one small one to show on the menu.
+          for (const file of files) {
+            data.append("photo", await readingCopy(file, files.length));
+            data.append("thumb", await dishPhoto(file));
+          }
         } catch {
           setLocalError("تعذّر قراءة إحدى الصور. جرّب صوراً بصيغة JPEG أو PNG.");
           return;
         } finally {
           setPreparing(false);
         }
-        const data = new FormData();
-        for (const photo of photos) data.append("photo", photo);
         // The action must be dispatched inside a transition, not after an await in one.
         startTransition(() => formAction(data));
       }}
     >
       <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">صور المنيو</span>
+        <span className="text-sm font-medium">صور المنيو أو صور الوجبات</span>
         <input
           type="file"
           name="photo"
@@ -77,18 +86,73 @@ export function ImportForm() {
           className="text-sm file:me-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border file:border-zinc-300 file:bg-white file:px-4 file:font-medium"
         />
       </label>
-      <p className="text-xs text-zinc-500">
-        حتى {MAX_PHOTOS} صور لصفحات المنيو بالترتيب، بوضوح وإضاءة جيدة. الأصناف تُضاف كمسودات، وكل سعر يحتاج مراجعتك قبل
-        النشر.
-      </p>
+      <ul className="list-disc ps-5 text-sm text-zinc-600">
+        <li>صفحات منيو مطبوع: صوّرها بالترتيب وبإضاءة جيدة.</li>
+        <li>صور وجبات مكتوب عليها الاسم والسعر: كل صورة تصير صنفاً، وصورتها تظهر معه في المنيو.</li>
+        <li>حتى {MAX_PHOTOS} صورة في المرة. الأصناف تُضاف كمسودات حتى تعتمد أسعارها.</li>
+      </ul>
       <button disabled={busy} className="btn-primary self-start">
-        {busy ? "جارٍ قراءة المنيو… قد يستغرق دقيقة" : "استيراد"}
+        {busy ? "جارٍ قراءة المنيو… قد يستغرق دقيقة" : "استيراد من الصور"}
       </button>
-      {(localError || state.message) && (
-        <p role="alert" className={`text-sm ${state.ok && !localError ? "text-emerald-700" : "text-red-700"}`}>
-          {localError ?? state.message}
-        </p>
-      )}
+      <Outcome state={state} error={localError} />
     </form>
+  );
+}
+
+function LinkForm() {
+  const [state, formAction, pending] = useActionState(importMenuUrlAction, {} as ActionState);
+  return (
+    <form action={formAction} className="flex flex-col gap-3">
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">رابط المنيو</span>
+        <input
+          name="url"
+          type="url"
+          inputMode="url"
+          dir="ltr"
+          required
+          maxLength={500}
+          disabled={pending}
+          placeholder="https://example.com/menu"
+          className="input"
+        />
+      </label>
+      <ul className="list-disc ps-5 text-sm text-zinc-600">
+        <li>رابط صفحة المنيو في موقعكم، أو ملف PDF منشور.</li>
+        <li>الرابط يجب أن يفتح بلا تسجيل دخول. صفحات التطبيقات التي لا تظهر إلا داخل التطبيق قد لا تُقرأ.</li>
+        <li>الأصناف تُضاف كمسودات حتى تعتمد أسعارها.</li>
+      </ul>
+      <button disabled={pending} className="btn-primary self-start">
+        {pending ? "جارٍ قراءة الرابط… قد يستغرق دقيقة" : "استيراد من الرابط"}
+      </button>
+      <Outcome state={state} error={null} />
+    </form>
+  );
+}
+
+/** Builds the menu from the owner's material, two ways: photos, or a link. */
+export function ImportForm() {
+  const [mode, setMode] = useState<"photos" | "link">("photos");
+  const tab = (value: "photos" | "link", label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={mode === value}
+      onClick={() => setMode(value)}
+      className={`min-h-11 flex-1 rounded-lg px-4 text-sm font-medium transition-colors ${
+        mode === value ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600 hover:text-zinc-900"
+      }`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="flex flex-col gap-4">
+      <div role="tablist" aria-label="طريقة الاستيراد" className="flex gap-1 rounded-xl bg-zinc-100 p-1">
+        {tab("photos", "من صور")}
+        {tab("link", "من رابط")}
+      </div>
+      <div role="tabpanel">{mode === "photos" ? <PhotosForm /> : <LinkForm />}</div>
+    </div>
   );
 }
