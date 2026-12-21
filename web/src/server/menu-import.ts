@@ -92,7 +92,7 @@ export function parseMenuUrl(raw: string): URL | null {
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   if (url.username || url.password) return null;
   const host = url.hostname.toLowerCase();
-  if (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(host)) return null;
+  if (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24}|xn--[a-z0-9-]{1,59})$/.test(host)) return null;
   if (/\.(local|localhost|internal|lan|home|test|invalid|example)$/.test(host)) return null;
   url.hash = "";
   return url;
@@ -116,9 +116,18 @@ export function normalizePrice(raw: string | null): string | null {
   return priceSchema.safeParse(s).success ? s : null;
 }
 
+/**
+ * Text read by the model, made safe to store and show: control characters
+ * (a NUL would make PostgreSQL refuse the whole import) and the characters
+ * that override text direction (they can make a line read as something else)
+ * become spaces.
+ */
 function clip(value: string | null, max: number): string | null {
   if (value === null) return null;
-  const trimmed = value.trim();
+  const trimmed = value
+    .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (trimmed === "") return null;
   return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
 }
@@ -243,7 +252,9 @@ async function runImport(
   if (itemCount === 0) return fail("unreadable", extraction.usage);
   if (itemCount > MAX_IMPORTED_ITEMS) return fail("too_many_items", extraction.usage);
 
-  const photos = await withDbContext(pool, { establishmentId: ctx.establishmentId }, async (client) => {
+  const save = () => withDbContext(pool, { establishmentId: ctx.establishmentId }, async (client) => {
+    // The same lock as a manual photo upload, so the two cannot pass the photo limit together.
+    await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`item-photos:${ctx.establishmentId}`]);
     const { rows } = await client.query<{ next: number }>(
       "select coalesce(max(position) + 1, 0)::int as next from menu_sections",
     );
@@ -290,5 +301,14 @@ async function runImport(
     return attached;
   });
 
+  // Saving failed (the database refused a value, or was unreachable): the import is
+  // marked failed with what it cost, instead of staying "pending" for good.
+  let photos: number;
+  try {
+    photos = await save();
+  } catch (error) {
+    await fail("unavailable", extraction.usage);
+    throw error;
+  }
   return { ok: true, sections: sections.length, items: itemCount, photos };
 }

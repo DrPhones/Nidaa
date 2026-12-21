@@ -3,7 +3,14 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { ActionState } from "@/components/action-form";
-import { BAD_MAPS_LINK_MESSAGE, lookupBranchLocation, setBranchLocation, type LocationSuggestion } from "@/server/branch-location";
+import {
+  BAD_MAPS_LINK_MESSAGE,
+  countLocationLookup,
+  lookupBranchLocation,
+  parseGoogleMapsUrl,
+  setBranchLocation,
+  type LocationSuggestion,
+} from "@/server/branch-location";
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { appUrl } from "@/server/http";
@@ -83,8 +90,13 @@ const COPY_LONG_LINK = "افتح الرابط في المتصفح وانسخ ا�
  * saves nothing: the owner presses «حفظ» after checking the fields.
  */
 export async function lookupBranchLocationAction(url: string): Promise<LookupLocationState> {
-  await requireOwner();
+  const auth = await requireOwner();
   if (typeof url !== "string") return { ok: false, message: BAD_MAPS_LINK_MESSAGE };
+  // A link that is not a map link costs nothing and contacts nothing; only real lookups are counted.
+  if (!parseGoogleMapsUrl(url)) return { ok: false, message: BAD_MAPS_LINK_MESSAGE };
+  if (!(await countLocationLookup(getPool(), auth.active.establishmentId))) {
+    return { ok: false, message: "وصلت حد جلب العناوين لليوم. اكتب العنوان بنفسك، أو حاول غداً." };
+  }
   const result = await lookupBranchLocation(url);
   if (!result.ok) {
     const messages = {

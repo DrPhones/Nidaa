@@ -460,14 +460,14 @@ export async function removeItemPhoto(pool: Pool, establishmentId: string, itemI
 }
 
 /** A published item's photo for the public menu: only the slug is set, so row level security hides drafts and other shops. */
-export async function getPublicItemPhoto(pool: Pool, slug: string, itemId: string): Promise<StoredPhoto | null> {
+export async function getPublicItemPhoto(pool: Pool, slug: string, itemId: string): Promise<(StoredPhoto & { version: number }) | null> {
   if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug) || !z.uuid().safeParse(itemId).success) return null;
   return withDbContext(pool, { publicSlug: slug }, async (client) => {
-    const { rows } = await client.query<{ data: Buffer; media_type: ImageMediaType }>(
-      "select data, media_type from menu_item_photos where item_id = $1",
+    const { rows } = await client.query<{ data: Buffer; media_type: ImageMediaType; version: string }>(
+      "select data, media_type, (extract(epoch from updated_at) * 1000)::bigint::text as version from menu_item_photos where item_id = $1",
       [itemId],
     );
-    return rows[0] ? { data: rows[0].data, mediaType: rows[0].media_type } : null;
+    return rows[0] ? { data: rows[0].data, mediaType: rows[0].media_type, version: Number(rows[0].version) } : null;
   });
 }
 
@@ -510,6 +510,8 @@ export async function confirmImportedPrices(
     z.uuid().parse(entry.itemId);
     priceSchema.parse(entry.price);
   }
+  // Two prices for one item would let the database pick either.
+  if (new Set(entries.map((entry) => entry.itemId)).size !== entries.length) throw new Error("an item is listed twice in one confirmation");
   return withDbContext(pool, { establishmentId, userId: actingUserId }, async (client) => {
     const res = await client.query(
       `update menu_items m

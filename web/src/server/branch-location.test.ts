@@ -9,6 +9,8 @@ vi.mock("server-only", () => ({}));
 const {
   branchAddress,
   checkBranchLocation,
+  countLocationLookup,
+  MAX_LOCATION_LOOKUPS_PER_DAY,
   listBranchLocations,
   listPublicBranches,
   lookupBranchLocation,
@@ -133,6 +135,9 @@ describe("parseGoogleMapsUrl", () => {
       "https://maps.app.goo.gl.evil.com/AbCdEf",
       "https://xmaps.app.goo.gl/AbCdEf",
       "https://www.google.com@evil.com/maps",
+      // maps.google.com is only a map link at its root or under /maps.
+      "https://maps.google.com/url?q=https://evil.example",
+      "https://maps.google.com/anything/else",
       "https://user:secret@www.google.com/maps/@24.7,46.6,15z",
       "https://user@maps.app.goo.gl/AbCdEf",
       "https://www.google.com:8443/maps/@24.7,46.6,15z",
@@ -505,6 +510,27 @@ describe("branch location in the database", () => {
 
     expect(await setBranchLocation(app, s.id, s.branchId, {})).toEqual({ ok: true });
     expect((await listBranchLocations(app, s.id))[0]).toMatchObject({ mapsUrl: null, latitude: null, street: null });
+  });
+
+  it("counts address lookups per shop and stops at the daily limit, until the next day", async () => {
+    const a = await shop();
+    const b = await shop();
+    for (let i = 0; i < MAX_LOCATION_LOOKUPS_PER_DAY; i++) expect(await countLocationLookup(app, a.id)).toBe(true);
+    expect(await countLocationLookup(app, a.id)).toBe(false);
+    expect(await countLocationLookup(app, a.id)).toBe(false);
+    // Another shop has its own allowance.
+    expect(await countLocationLookup(app, b.id)).toBe(true);
+    // A new day starts the count again.
+    await withTenant(app, a.id, (c) => c.query("update establishments set location_lookups_day = current_date - 1 where id = $1", [a.id]));
+    expect(await countLocationLookup(app, a.id)).toBe(true);
+    const { rows } = await withTenant(app, a.id, (c) => c.query<{ n: number }>("select location_lookups as n from establishments where id = $1", [a.id]));
+    expect(rows[0].n).toBe(1);
+  });
+
+  it("lookups pressed together cannot pass the daily limit", async () => {
+    const a = await shop();
+    const results = await Promise.all(Array.from({ length: MAX_LOCATION_LOOKUPS_PER_DAY + 10 }, () => countLocationLookup(app, a.id)));
+    expect(results.filter(Boolean)).toHaveLength(MAX_LOCATION_LOOKUPS_PER_DAY);
   });
 
   it("refuses a link that is not Google Maps and leaves the branch as it was", async () => {

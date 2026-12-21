@@ -15,6 +15,9 @@ export type ActionState = { ok?: boolean; message?: string };
  *   question in place, and only «نعم» sends the form. Without JavaScript the
  *   form still works, without the question.
  * - `result` renders extra output from the action's state (a new link, a QR).
+ * - `enterSubmits={false}`: Enter in a field does nothing. For a form with
+ *   many fields and a button that acts on all of them, where an accidental
+ *   Enter would be costly; the buttons still work with Enter and Space.
  */
 export function ActionForm<S extends ActionState>({
   action,
@@ -24,6 +27,7 @@ export function ActionForm<S extends ActionState>({
   confirmLabel = "نعم، احذف",
   result,
   onSuccess,
+  enterSubmits = true,
 }: {
   action: (state: S, formData: FormData) => Promise<S>;
   children: ReactNode;
@@ -33,6 +37,7 @@ export function ActionForm<S extends ActionState>({
   result?: (state: S) => ReactNode;
   /** Runs once after each successful submit (not on render), e.g. to tell other parts of the page. */
   onSuccess?: (state: S) => void;
+  enterSubmits?: boolean;
 }) {
   const [awaited, formAction, pending] = useActionState<S, FormData>(
     action as (state: Awaited<S>, formData: FormData) => Promise<S>,
@@ -83,7 +88,16 @@ export function ActionForm<S extends ActionState>({
   }
 
   return (
-    <form ref={formRef} action={formAction} onSubmit={onSubmit} className={className} aria-busy={pending}>
+    <form
+      ref={formRef}
+      action={formAction}
+      onSubmit={onSubmit}
+      onKeyDown={(event) => {
+        if (!enterSubmits && event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
+      }}
+      className={className}
+      aria-busy={pending}
+    >
       <fieldset disabled={pending} className={asking ? "hidden" : "contents"}>
         {children}
       </fieldset>

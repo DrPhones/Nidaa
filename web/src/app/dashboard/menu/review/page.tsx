@@ -43,10 +43,18 @@ async function Review() {
           الفارغ يبقى صنفه في المسودات.
         </p>
       </header>
-      <ActionForm action={confirmPricesAction} className="flex flex-col gap-5">
+      {/* Enter in a price field does nothing: only a pressed button confirms, and the first button never publishes. */}
+      <ActionForm action={confirmPricesAction} className="flex flex-col gap-5" enterSubmits={false}>
         {sections.map((section) => (
           <section key={section.id} className="flex flex-col gap-2 rounded-xl border border-zinc-200 bg-white p-4">
-            <h2 className="font-semibold">{section.nameAr}</h2>
+            <h2 className="flex flex-wrap items-baseline gap-x-2 font-semibold">
+              {section.nameAr}
+              {section.nameEn && (
+                <span dir="ltr" className="text-sm font-normal text-zinc-600">
+                  {section.nameEn}
+                </span>
+              )}
+            </h2>
             <ul className="divide-y divide-zinc-200">
               {section.items.map((item) => {
                 const unread = Number(item.price) === 0;
@@ -65,6 +73,12 @@ async function Review() {
                     )}
                     <label htmlFor={`price-${item.id}`} className="flex min-w-0 flex-1 flex-col">
                       <span className="font-medium">{item.nameAr}</span>
+                      {/* Shown because customers will see it: nothing imported goes live unseen. */}
+                      {item.nameEn && (
+                        <span dir="ltr" className="text-sm text-zinc-600 rtl:text-right">
+                          {item.nameEn}
+                        </span>
+                      )}
                       {item.descriptionAr && <span className="text-sm text-zinc-600">{item.descriptionAr}</span>}
                       {unread && <span className="text-sm font-medium text-amber-700">لم يُقرأ السعر: اكتبه</span>}
                     </label>
@@ -87,11 +101,12 @@ async function Review() {
           </section>
         ))}
         <div className="sticky bottom-0 -mx-6 flex flex-wrap gap-3 border-t border-zinc-200 bg-white/95 px-6 py-3 backdrop-blur">
-          <button name="publish" value="1" className="btn-primary">
-            اعتمد الأسعار وانشر
-          </button>
+          {/* The first button is the one a browser uses for an implicit submit, so it is the one that does not publish. */}
           <button name="publish" value="0" className="btn-secondary">
             اعتمد بلا نشر
+          </button>
+          <button name="publish" value="1" className="btn-primary">
+            اعتمد الأسعار وانشر
           </button>
         </div>
       </ActionForm>

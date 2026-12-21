@@ -25,9 +25,10 @@ function isShortHost(url: URL): boolean {
 }
 
 function isLongHost(url: URL): boolean {
-  if (url.hostname === "maps.google.com") return true;
-  if (!["google.com", "www.google.com", "www.google.com.sa"].includes(url.hostname)) return false;
-  return url.pathname === "/maps" || url.pathname.startsWith("/maps/");
+  const maps = url.pathname === "/maps" || url.pathname.startsWith("/maps/");
+  // maps.google.com also takes a search at its root (`/?q=lat,lng`); no other path there is a map link.
+  if (url.hostname === "maps.google.com") return maps || url.pathname === "/";
+  return ["google.com", "www.google.com", "www.google.com.sa"].includes(url.hostname) && maps;
 }
 
 /**
@@ -414,6 +415,27 @@ export async function listBranchLocations(pool: Pool, establishmentId: string): 
 /** «الشارع، الحي، المدينة» from the parts that are filled, or null when none is. */
 export function branchAddress(parts: Address): string | null {
   return [parts.street, parts.district, parts.city].filter(Boolean).join("، ") || null;
+}
+
+/** Each lookup contacts Google Maps and OpenStreetMap; a shop needs a handful, ever. */
+export const MAX_LOCATION_LOOKUPS_PER_DAY = 30;
+
+/**
+ * Counts one address lookup for the establishment today and says whether it is
+ * within the daily limit. One statement, so lookups pressed together cannot
+ * pass the limit; call it BEFORE contacting anything.
+ */
+export async function countLocationLookup(pool: Pool, establishmentId: string): Promise<boolean> {
+  return withDbContext(pool, { establishmentId }, async (client) => {
+    const res = await client.query(
+      `update establishments
+       set location_lookups = case when location_lookups_day = current_date then location_lookups + 1 else 1 end,
+           location_lookups_day = current_date
+       where id = $1 and (location_lookups_day is distinct from current_date or location_lookups < $2)`,
+      [establishmentId, MAX_LOCATION_LOOKUPS_PER_DAY],
+    );
+    return res.rowCount === 1;
+  });
 }
 
 export type PublicBranch = {

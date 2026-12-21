@@ -13,6 +13,7 @@ import {
   setBrandColor,
   setLogo,
   setMenuStyle,
+  setTagline,
 } from "./branding";
 import { withTenant } from "./db/tenant";
 
@@ -148,5 +149,25 @@ describe("menu style", () => {
     // One shop's session cannot restyle another: row level security hides the other shop's row.
     await withTenant(app, a.id, (c) => c.query("update establishments set menu_layout = 'photos' where id = $1", [b.id]));
     expect((await getBranding(app, b.id)).menuStyle).toEqual({ layout: "cards", theme: "light" });
+  });
+});
+
+describe("tagline", () => {
+  it("saves one tidy line, clears when empty, and public pages read it", async () => {
+    const s = await shop();
+    await setTagline(app, s.id, "  قهوة   مختصة\nتُحمَّص كل صباح  ");
+    expect((await getBranding(app, s.id)).tagline).toBe("قهوة مختصة تُحمَّص كل صباح");
+    expect((await getPublicBranding(app, s.slug))?.tagline).toBe("قهوة مختصة تُحمَّص كل صباح");
+    await setTagline(app, s.id, "   ");
+    expect((await getBranding(app, s.id)).tagline).toBeNull();
+  });
+
+  it("refuses a line over 120 characters, in code and in the database", async () => {
+    const s = await shop();
+    await expect(setTagline(app, s.id, "ط".repeat(121))).rejects.toThrow();
+    await expect(withTenant(app, s.id, (c) => c.query("update establishments set tagline = $2 where id = $1", [s.id, "ط".repeat(121)]))).rejects.toThrow(/check/);
+    await expect(withTenant(app, s.id, (c) => c.query("update establishments set tagline = '   ' where id = $1", [s.id]))).rejects.toThrow(/check/);
+    await setTagline(app, s.id, "ط".repeat(120));
+    expect((await getBranding(app, s.id)).tagline).toHaveLength(120);
   });
 });

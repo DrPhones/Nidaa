@@ -202,6 +202,49 @@ describe("importMenuFromImages", () => {
   });
 });
 
+describe("what the model wrote is cleaned and a failed save is recorded", () => {
+  it("stores text without control characters or direction overrides", async () => {
+    const shop = await newShop();
+    const hostile: MenuExtraction = {
+      sections: [
+        {
+          name_ar: "مشروبات\u0000",
+          name_en: "Dr\u202einks",
+          items: [{ name_ar: "قهوة\u0000 عربية\n\tمحمصة", name_en: "Coffee\u2066", description_ar: "سطر\u0007 واحد", price: "18", photo: null }],
+        },
+      ],
+    };
+    expect(await importMenuFromImages(app, shop, [{ data: JPEG, mediaType: "image/jpeg" }], new FakeExtractor(hostile))).toMatchObject({ ok: true, items: 1 });
+    const [section] = await getMenu(app, shop.establishmentId);
+    expect([section.nameAr, section.nameEn]).toEqual(["مشروبات", "Dr inks"]);
+    expect(section.items[0]).toMatchObject({ nameAr: "قهوة عربية محمصة", nameEn: "Coffee", descriptionAr: "سطر واحد" });
+  });
+
+  it("marks the import failed, with its cost, when saving fails, and leaves nothing half written", async () => {
+    const shop = await newShop();
+    // Make the database refuse one section name, the way any unexpected refusal would look.
+    await owner.query(`create function test_refuse_section() returns trigger language plpgsql as $$ begin raise exception 'refused for the test'; end $$`);
+    await owner.query(`create trigger test_refuse_section before insert on menu_sections for each row when (new.name_ar = 'يُرفض') execute function test_refuse_section()`);
+    try {
+      const menu: MenuExtraction = {
+        sections: [
+          { name_ar: "يُحفظ", name_en: null, items: [{ name_ar: "صنف", name_en: null, description_ar: null, price: "5", photo: null }] },
+          { name_ar: "يُرفض", name_en: null, items: [{ name_ar: "صنف", name_en: null, description_ar: null, price: "5", photo: null }] },
+        ],
+      };
+      await expect(importMenuFromImages(app, shop, [{ data: JPEG, mediaType: "image/jpeg" }], new FakeExtractor(menu))).rejects.toThrow(/refused for the test/);
+    } finally {
+      await owner.query("drop trigger test_refuse_section on menu_sections");
+      await owner.query("drop function test_refuse_section()");
+    }
+    expect(await getMenu(app, shop.establishmentId)).toEqual([]);
+    const { rows } = await withTenant(app, shop.establishmentId, (c) =>
+      c.query<{ status: string; error_code: string; input_tokens: number }>("select status, error_code, input_tokens from menu_imports"),
+    );
+    expect(rows).toEqual([{ status: "failed", error_code: "unavailable", input_tokens: 1500 }]);
+  });
+});
+
 describe("dish photos", () => {
   const thumb = (n: number) => ({ data: Buffer.concat([JPEG, Buffer.from([0xaa, n])]), mediaType: "image/jpeg" as const });
   const withThumb = (n: number): MenuImage => ({ data: Buffer.concat([JPEG, Buffer.from([n])]), mediaType: "image/jpeg", thumb: thumb(n) });
@@ -243,6 +286,9 @@ describe("dish photos", () => {
     expect(await getPublicItemPhoto(app, other.slug, items[0].id)).toBeNull();
     expect(await getItemPhoto(app, other.establishmentId, items[0].id)).toBeNull();
     const menu = await getPublicMenu(app, shop.slug);
+    // The address the menu gives a photo carries the version the photo route checks before caching for good.
+    const shown = menu?.sections.flatMap((x) => x.items).find((x) => x.id === items[0].id);
+    expect((await getPublicItemPhoto(app, shop.slug, items[0].id))?.version).toBe(shown?.photoVersion);
     expect(menu?.sections[0].items.map((i) => [i.nameAr, i.photoVersion !== null])).toEqual([["كبسة", true]]);
   });
 
@@ -284,6 +330,8 @@ describe("importMenuFromUrl", () => {
     expect(parseMenuUrl("https://example-cafe.com/menu?lang=ar#top")?.href).toBe("https://example-cafe.com/menu?lang=ar");
     expect(parseMenuUrl("  cafe.sa/menu.pdf ")?.href).toBe("https://cafe.sa/menu.pdf");
     expect(parseMenuUrl("http://cafe.sa/")?.href).toBe("http://cafe.sa/");
+    // An Arabic domain, including an Arabic top-level one, is a real address.
+    expect(parseMenuUrl("https://مطعم.السعودية/menu")?.hostname).toMatch(/^xn--[a-z0-9-]+\.xn--[a-z0-9-]+$/);
     for (const bad of [
       "",
       "ftp://cafe.sa/menu",
@@ -375,6 +423,11 @@ describe("confirmImportedPrices", () => {
     const [biryani] = (await getMenu(app, shop.establishmentId))[0].items;
     await expect(confirmImportedPrices(app, shop.establishmentId, shop.userId, [{ itemId: biryani.id, price: "12.345" }], true)).rejects.toThrow();
     await expect(confirmImportedPrices(app, shop.establishmentId, shop.userId, [{ itemId: "x", price: "12" }], true)).rejects.toThrow();
+    // The same item listed twice with two prices: refused, not left to the database to pick one.
+    await expect(
+      confirmImportedPrices(app, shop.establishmentId, shop.userId, [{ itemId: biryani.id, price: "1.00" }, { itemId: biryani.id, price: "99.00" }], true),
+    ).rejects.toThrow(/twice/);
+    expect((await getMenu(app, shop.establishmentId))[0].items[0]).toMatchObject({ status: "draft", priceNeedsReview: true, price: "25.50" });
     expect(await confirmImportedPrices(app, shop.establishmentId, shop.userId, [{ itemId: biryani.id, price: "25.50" }], false)).toEqual({
       confirmed: 1,
       published: 0,
@@ -499,7 +552,10 @@ describe("ClaudeMenuExtractor reading a link (no network)", () => {
     expect(result.menu.sections[0].items[0].name_ar).toBe("برياني دجاج");
     expect(seen).toHaveLength(1);
     const body = seen[0].body as { tools: { type: string; name: string; max_uses: number }[]; messages: { content: string }[] };
-    expect(body.tools).toEqual([{ type: "web_fetch_20260318", name: "web_fetch", max_uses: 4, max_content_tokens: 80_000 }]);
+    // The fetch tool may only open the menu's own site, so text on the page cannot send it elsewhere.
+    expect(body.tools).toEqual([{ type: "web_fetch_20260318", name: "web_fetch", max_uses: 4, max_content_tokens: 80_000, allowed_domains: ["cafe.sa"] }]);
+    await new ClaudeMenuExtractor("claude-opus-5-5", client).extractFromUrl("https://www.cafe.sa/menu.pdf");
+    expect((seen[1].body as { tools: { allowed_domains: string[] }[] }).tools[0].allowed_domains).toEqual(["cafe.sa"]);
     expect(body.messages[0].content).toContain("https://cafe.sa/menu");
     expect((seen[0].body.output_config as { format: { type: string } }).format.type).toBe("json_schema");
   });

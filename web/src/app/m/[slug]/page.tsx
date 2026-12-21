@@ -314,7 +314,7 @@ async function PublicMenu({ params, searchParams }: { params: Promise<{ slug: st
         <CartProvider slug={slug} catalogue={catalogue}>
           {preview && (
             <p className="bg-amber-100 px-4 py-2 text-center text-sm font-medium text-amber-900">
-              هذه معاينة لشكل آخر للمنيو، ولا يراها عملاؤك حتى تحفظ الشكل من لوحة التحكم.
+              هذه معاينة لشكل آخر للمنيو، وليست الشكل المعتمد للمنشأة.
             </p>
           )}
           <Hero layout={style.layout} slug={slug} name={menu.name} tagline={menu.tagline} logoVersion={branding?.logoVersion ?? null} />

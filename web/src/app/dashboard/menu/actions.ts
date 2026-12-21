@@ -209,7 +209,7 @@ const IMPORT_MESSAGES: Record<string, string> = {
   unavailable: "الخدمة غير متاحة الآن. حاول بعد قليل.",
   invalid_image: "تعذّر قراءة الصورة. جرّب صورة JPEG أو PNG أوضح.",
   invalid_url: "الرابط غير صحيح. انسخ رابط صفحة المنيو كاملاً، مثل https://example.com/menu",
-  link_unreadable: "تعذّر فتح الرابط. تأكد أنه يفتح بلا تسجيل دخول، أو استورد المنيو من صور.",
+  link_unreadable: "تعذّر فتح الرابط. تأكد أنه يفتح بلا تسجيل دخول. إن كان المنيو ملفاً على موقع آخر فالصق رابط الملف نفسه، أو استورد المنيو من صور.",
 };
 
 function importOutcome(result: ImportResult): ActionState {
@@ -338,6 +338,8 @@ export async function confirmPricesAction(_: ActionState, formData: FormData): P
     }
     const price = priceSchema.safeParse(typed);
     if (!price.success) return { message: `السعر «${value.trim().slice(0, 20)}» غير صحيح. اكتب رقماً مثل 25.50` };
+    // One price per item: a form that names an item twice is not the screen we rendered.
+    if (entries.some((entry) => entry.itemId === id.data)) return { message: "صنف مكرر في الطلب. حدّث الصفحة وحاول مرة أخرى." };
     entries.push({ itemId: id.data, price: price.data });
   }
   if (entries.length === 0) return { message: "اكتب سعراً واحداً على الأقل." };
