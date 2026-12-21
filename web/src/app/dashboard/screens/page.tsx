@@ -27,7 +27,7 @@ async function Screens() {
       <NewScreenForm branches={branches} />
       <ul className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white">
         {screens.map((s) => (
-          <li key={s.id} className="flex flex-wrap items-start justify-between gap-3 p-3">
+          <li key={s.id} className="flex flex-col gap-2 p-3">
             <div className="flex flex-col">
               <span className="font-medium">{s.name}</span>
               <span className="text-sm text-zinc-600">
