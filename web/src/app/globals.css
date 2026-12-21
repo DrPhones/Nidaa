@@ -74,6 +74,11 @@ body {
   font-family: var(--font-sans);
 }
 
+/* The page behind an open sheet stays where it is. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
 /* Section links glide to their target, unless the visitor asked for less motion. */
 @media (prefers-reduced-motion: no-preference) {
   html {

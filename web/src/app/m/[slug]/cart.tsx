@@ -212,6 +212,8 @@ function Chooser({ itemId, titleId, onDone }: { itemId: string; titleId: string;
   if (!item) return null;
 
   const size = item.sizes.find((option) => option.id === sizeId);
+  // The item's own price first, then the sizes from the cheapest: the order a customer compares them in.
+  const sizes = [...item.sizes].sort((a, b) => halalas(a.price) - halalas(b.price));
   const unit = halalas(size ? size.price : item.price) + item.addons.filter((o) => addonIds.includes(o.id)).reduce((sum, o) => sum + halalas(o.price), 0);
   const choice = "flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-zinc-200 px-3 has-checked:border-brand has-checked:bg-brand/5";
 
@@ -229,7 +231,7 @@ function Chooser({ itemId, titleId, onDone }: { itemId: string; titleId: string;
         {item.sizes.length > 0 && (
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 font-semibold">الحجم</legend>
-            {[{ id: null, name: "عادي", price: item.price }, ...item.sizes].map((option) => (
+            {[{ id: null, name: "عادي", price: item.price }, ...sizes].map((option) => (
               <label key={option.id ?? "base"} className={choice}>
                 <input type="radio" name="size" className="h-5 w-5 accent-brand" checked={sizeId === option.id} onChange={() => setSizeId(option.id)} />
                 <span className="flex-1">{option.name}</span>
@@ -273,6 +275,7 @@ function Chooser({ itemId, titleId, onDone }: { itemId: string; titleId: string;
 
 function CartSheet({ titleId, onClose, onClear }: { titleId: string; onClose: () => void; onClear: () => void }) {
   const { cart, setQuantity } = useCart();
+  const [asking, setAsking] = useState(false);
   return (
     <>
       <SheetHeader id={titleId} title="السلة" onClose={onClose} />
@@ -294,11 +297,23 @@ function CartSheet({ titleId, onClose, onClear }: { titleId: string; onClose: ()
           <bdi className="whitespace-nowrap">{money(cart.total)}</bdi>
         </p>
         <p className="rounded-xl bg-zinc-100 px-3 py-2 text-sm leading-relaxed text-zinc-800">
-          اعرض هذه القائمة على الكاشير ليسجّل طلبك. الطلب والدفع عند الكاشير، والسعر النهائي ما يظهر في فاتورته.
+          السلة ليست طلباً: اعرضها على الكاشير ليسجّل طلبك. الطلب والدفع عند الكاشير، والسعر النهائي هو ما يظهر في الفاتورة.
         </p>
-        <button type="button" onClick={onClear} className="inline-flex min-h-11 items-center self-start rounded-lg px-2 font-medium text-red-700 underline underline-offset-4">
-          إفراغ السلة
-        </button>
+        {asking ? (
+          <div role="group" aria-label="إفراغ السلة؟" className="flex flex-wrap items-center gap-2">
+            <p className="font-medium">إفراغ السلة؟</p>
+            <button type="button" onClick={onClear} className="inline-flex min-h-11 items-center rounded-lg border border-red-700 px-3 font-medium text-red-700">
+              نعم، أفرغها
+            </button>
+            <button type="button" autoFocus onClick={() => setAsking(false)} className="inline-flex min-h-11 items-center rounded-lg border border-zinc-300 px-3 font-medium">
+              تراجع
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setAsking(true)} className="inline-flex min-h-11 items-center self-start rounded-lg px-2 font-medium text-red-700 underline underline-offset-4">
+            إفراغ السلة
+          </button>
+        )}
       </div>
     </>
   );
@@ -354,7 +369,10 @@ export function CartProvider({ slug, catalogue, children }: { slug: string; cata
             >
               <span className="flex items-center gap-2">
                 <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-on-brand px-2 text-sm font-bold text-brand tabular-nums">{cart.count}</span>
-                عرض السلة
+                <span className="flex flex-col items-start leading-tight">
+                  <span>عرض السلة</span>
+                  <span className="text-xs font-normal">تعرضها على الكاشير</span>
+                </span>
               </span>
               <bdi className="whitespace-nowrap">{money(cart.total)}</bdi>
             </button>

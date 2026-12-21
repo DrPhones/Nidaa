@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense, cache, type ReactNode } from "react";
 import type { Catalogue } from "@/lib/cart";
 import { DEFAULT_MENU_STYLE, isMenuLayout, isMenuTheme, type MenuLayout, type MenuStyle } from "@/lib/menu-style";
+import { halalas } from "@/lib/cart";
 import { CURRENCY, formatAmount, formatPrice } from "@/lib/price";
 import { branchAddress, listPublicBranches } from "@/server/branch-location";
 import { brandStyle, getPublicBranding } from "@/server/branding";
@@ -55,7 +56,8 @@ function EnglishName({ item }: { item: MenuItem }) {
 }
 
 function Sizes({ item }: { item: MenuItem }) {
-  const sizes = item.options.filter((o) => o.kind === "size");
+  // Cheapest first, the order a customer compares them in.
+  const sizes = item.options.filter((o) => o.kind === "size").sort((a, b) => halalas(a.price) - halalas(b.price));
   if (sizes.length === 0) return null;
   return (
     <ul className="flex flex-wrap gap-2 text-sm" aria-label="الأحجام">
@@ -144,8 +146,6 @@ function CardItem({ item, slug }: ItemProps) {
 // ---- Layout: classic list, like a printed menu ----
 
 function ListItem({ item, slug }: ItemProps) {
-  // A plain item keeps to two lines: its English name shares the line of the quantity buttons.
-  const plain = !item.descriptionAr && item.options.length === 0;
   return (
     <li className="flex items-start gap-3 border-b border-dashed border-zinc-300 py-4 last:border-b-0">
       {item.photoVersion !== null && <Photo item={item} slug={slug} width={64} height={64} className="h-16 w-16 shrink-0 rounded-lg" />}
@@ -156,14 +156,13 @@ function ListItem({ item, slug }: ItemProps) {
           <span aria-hidden="true" className="min-w-4 flex-1 -translate-y-1 border-b border-dotted border-zinc-400" />
           <Price item={item} />
         </div>
-        {!plain && <EnglishName item={item} />}
+        <EnglishName item={item} />
         {item.descriptionAr && <p className="text-sm leading-relaxed text-zinc-700">{item.descriptionAr}</p>}
         <Sizes item={item} />
         <Addons item={item} />
         {/* The quantity buttons sit under the name line, so a long name keeps the full width. */}
         <div className="flex items-end justify-between gap-2">
-          <div className="flex min-w-0 flex-col gap-1">
-            {plain && <EnglishName item={item} />}
+          <div className="min-w-0">
             <Notes item={item} />
           </div>
           {!item.soldOut && <AddToCart itemId={item.id} name={item.nameAr} />}
@@ -181,8 +180,8 @@ function PhotoItem({ item, slug }: ItemProps) {
       {item.photoVersion !== null ? (
         <Photo item={item} slug={slug} width={720} height={540} className="aspect-4/3 w-full" />
       ) : (
-        // No photo yet: a quiet block in the shop's colour with the item's first letter.
-        <div aria-hidden="true" className="flex aspect-4/3 w-full items-center justify-center bg-brand/10 text-4xl font-bold text-brand">
+        // No photo yet: a short band in the shop's colour with the item's first letter, so the page is not a wall of letters.
+        <div aria-hidden="true" className="flex h-16 w-full items-center justify-center bg-brand/10 text-2xl font-bold text-brand">
           {[...item.nameAr.trim()][0]}
         </div>
       )}

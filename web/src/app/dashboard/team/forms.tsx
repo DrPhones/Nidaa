@@ -100,7 +100,7 @@ export function BranchForm({
       </label>
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">يبدأ يوم العمل</span>
-        <input name="dayStartsAt" type="time" required defaultValue={branch?.dayStartsAt ?? "04:00"} className="input w-32" dir="ltr" />
+        <input name="dayStartsAt" type="time" required defaultValue={branch?.dayStartsAt ?? "04:00"} className="input w-40" dir="ltr" />
       </label>
       <button className={branch ? "btn-secondary" : "btn-primary"}>{branch ? "حفظ" : "إضافة فرع"}</button>
     </ActionForm>
@@ -211,7 +211,7 @@ export function BranchLocationForm({ branch }: { branch: BranchLocationValues })
           <input name="city" maxLength={120} value={city} onChange={(e) => setCity(e.target.value)} className="input" />
         </label>
       </div>
-      <button className="btn-secondary min-h-11 self-start">حفظ</button>
+      <button className="btn-secondary min-h-11 self-start">حفظ الموقع</button>
     </ActionForm>
   );
 }

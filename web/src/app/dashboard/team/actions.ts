@@ -113,9 +113,9 @@ export async function lookupBranchLocationAction(url: string): Promise<LookupLoc
     return { ok: false, message: `الرابط صحيح لكنه لا يحمل موقعاً نقرأ منه العنوان. ${COPY_LONG_LINK}`, suggestion: s };
   }
   if (!s.street && !s.district && !s.city) {
-    return { ok: false, message: "قرأنا موقع الفرع من الرابط لكن لم نجد عنوانه. اكتب العنوان بنفسك ثم اضغط «حفظ».", suggestion: s };
+    return { ok: false, message: "قرأنا موقع الفرع من الرابط لكن لم نجد عنوانه. تأكد من العنوان المكتوب أو اكتبه بنفسك، ثم اضغط «حفظ الموقع».", suggestion: s };
   }
-  return { ok: true, message: "جُلب العنوان. راجعه وصحّحه إن لزم، ثم اضغط «حفظ».", suggestion: s };
+  return { ok: true, message: "جُلب العنوان. راجعه وصحّحه إن لزم، ثم اضغط «حفظ الموقع».", suggestion: s };
 }
 
 export async function saveBranchLocationAction(_: ActionState, formData: FormData): Promise<ActionState> {

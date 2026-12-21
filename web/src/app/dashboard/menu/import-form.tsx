@@ -101,16 +101,24 @@ function PhotosForm() {
 
 function LinkForm() {
   const [state, formAction, pending] = useActionState(importMenuUrlAction, {} as ActionState);
+  // Kept in state so a refused link stays in the field for the owner to correct.
+  const [url, setUrl] = useState("");
   return (
     <form action={formAction} className="flex flex-col gap-3">
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium">رابط المنيو</span>
         <input
           name="url"
-          type="url"
+          // Plain text: the server adds "https://" to "example.com/menu", which a url field would refuse.
+          type="text"
           inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           dir="ltr"
           required
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
           maxLength={500}
           disabled={pending}
           placeholder="https://example.com/menu"
@@ -118,7 +126,7 @@ function LinkForm() {
         />
       </label>
       <ul className="list-disc ps-5 text-sm text-zinc-600">
-        <li>رابط صفحة المنيو في موقعكم، أو ملف PDF منشور.</li>
+        <li>رابط صفحة المنيو في موقعك، أو ملف PDF منشور.</li>
         <li>الرابط يجب أن يفتح بلا تسجيل دخول. صفحات التطبيقات التي لا تظهر إلا داخل التطبيق قد لا تُقرأ.</li>
         <li>الأصناف تُضاف كمسودات حتى تعتمد أسعارها.</li>
       </ul>
