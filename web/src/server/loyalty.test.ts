@@ -106,6 +106,18 @@ describe("stamps", () => {
     expect(card).toMatchObject({ stamps: 1, pending: 0 });
   });
 
+  it("creates at most one card per order, even when asked many times at once", async () => {
+    const shop = await newShop();
+    const t = await order(shop);
+    const results = await Promise.all(Array.from({ length: 6 }, () => linkTicketToCard(app, t.publicToken, null)));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok && r.reason === "already_linked")).toHaveLength(5);
+    const cards = await withTenant(app, shop.establishmentId, (c) =>
+      c.query<{ n: number }>("select count(*)::int as n from loyalty_cards where establishment_id = $1", [shop.establishmentId]),
+    );
+    expect(cards.rows[0].n).toBe(1);
+  });
+
   it("never counts a cancelled, test, old or other shop's order", async () => {
     const shop = await newShop();
     const { token } = await cardWith(shop, 1);

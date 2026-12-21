@@ -5,6 +5,7 @@ import { HttpsWebhookSender } from "../src/server/webhook-sender";
 import { loadWebhookKey } from "../src/server/webhooks";
 import {
   clearExpiredApiRecords,
+  clearOldAuthRecords,
   clearOldTicketPii,
   clearOldWebhookDeliveries,
   deliverDueWebhooks,
@@ -34,6 +35,7 @@ async function pushLoop(): Promise<void> {
         const cleared = await clearOldTicketPii(pool);
         if (cleared > 0) console.info(`cleared customer data from ${cleared} old tickets`);
         await clearExpiredApiRecords(pool);
+        await clearOldAuthRecords(pool);
         await clearOldWebhookDeliveries(pool);
         await clearOldRatingComments(pool);
         lastCleanup = Date.now();

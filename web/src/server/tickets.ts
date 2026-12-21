@@ -350,6 +350,8 @@ export async function withTicketToken<T>(
 
 export function getCustomerTicket(pool: Pool, token: string): Promise<CustomerTicket | null> {
   return withTicketToken(pool, token, async (client, ticket) => {
+    // Its holder has the order now, so the counter screen stops showing its QR code.
+    await client.query("update tickets set opened_at = now() where id = $1 and opened_at is null", [ticket.id]);
     const { rows } = await client.query<{
       number: string;
       status: TicketStatus;
@@ -540,10 +542,11 @@ export function getScreenView(pool: Pool, token: string): Promise<ScreenView | n
     );
     const base = { kind: screen.kind, name: meta.rows[0].s_name, establishmentName: meta.rows[0].e_name, branchName: meta.rows[0].b_name };
     if (screen.kind === "counter") {
-      // The counter screen shows only the newest open order, never a list or names.
+      // The counter screen shows only the newest open order not yet opened by its
+      // customer, never a list or names.
       const latest = await client.query<{ number: string; public_token: string }>(
         `select t.number, t.public_token from tickets t
-         where t.branch_id = $1 and t.status = 'waiting' and not t.is_test
+         where t.branch_id = $1 and t.status = 'waiting' and not t.is_test and t.opened_at is null
            and t.created_at > now() - make_interval(mins => $2)
          order by t.created_at desc limit 1`,
         [screen.branchId, COUNTER_SHOW_MINUTES],

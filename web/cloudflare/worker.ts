@@ -6,7 +6,8 @@
 // @ts-ignore
 import openNext from "../.open-next/worker.js";
 import { clearOldRatingComments } from "../src/server/ratings";
-import { clearExpiredApiRecords, clearOldTicketPii, clearOldWebhookDeliveries } from "../src/server/worker";
+import { clearExpiredApiRecords, clearOldAuthRecords, clearOldTicketPii, clearOldWebhookDeliveries } from "../src/server/worker";
+import { httpsRedirect } from "../src/server/https-redirect";
 import { JOB_SCHEDULER_NAME } from "../src/server/platform";
 import type { WorkerEnv } from "./env";
 import { JobScheduler, workerPool } from "./job-scheduler";
@@ -15,7 +16,8 @@ const app = openNext as ExportedHandler<WorkerEnv>;
 
 /**
  * Hourly: data clean-up (customer names after 30 days, expired API records,
- * old webhook deliveries and rating comments), then a wake of the scheduler
+ * old login codes, sessions and jobs, old webhook deliveries and rating
+ * comments), then a wake of the scheduler
  * as a safety net in case a wake after some commit was lost.
  */
 async function hourly(env: WorkerEnv): Promise<void> {
@@ -24,6 +26,7 @@ async function hourly(env: WorkerEnv): Promise<void> {
     const cleared = await clearOldTicketPii(pool);
     if (cleared > 0) console.info(`cleared customer data from ${cleared} old tickets`);
     await clearExpiredApiRecords(pool);
+    await clearOldAuthRecords(pool);
     await clearOldWebhookDeliveries(pool);
     await clearOldRatingComments(pool);
   } finally {
@@ -33,7 +36,9 @@ async function hourly(env: WorkerEnv): Promise<void> {
 }
 
 export default {
-  fetch: app.fetch,
+  async fetch(request, env, ctx) {
+    return httpsRedirect(request) ?? app.fetch!(request, env, ctx);
+  },
   async scheduled(_controller, env, ctx) {
     ctx.waitUntil(hourly(env));
   },

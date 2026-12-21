@@ -1,0 +1,9 @@
+# Workers Static Assets: headers for files served without going through Next.js
+# (/_next/static, /fonts, icons, sw.js). Pages get theirs from next.config.ts.
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable

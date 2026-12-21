@@ -98,12 +98,14 @@ async function cardView(client: PoolClient, card: { id: string; token: string; c
 
 export type LinkResult =
   | { ok: true; card: CardView; linked: boolean }
-  | { ok: false; reason: "not_found" | "no_program" | "not_eligible" | "card_not_found" };
+  | { ok: false; reason: "not_found" | "no_program" | "not_eligible" | "card_not_found" | "already_linked" };
 
 /**
  * From the customer's order page: link this order to their card (creating
  * the card when they have none). An order links once, to one card; it becomes
- * a stamp when it is handed over.
+ * a stamp when it is handed over. A new card is created only for an order that
+ * is not linked yet, under a lock on the order, so one order link cannot be
+ * replayed to create cards without end.
  */
 export async function linkTicketToCard(pool: Pool, ticketToken: string, cardToken: string | null): Promise<LinkResult> {
   if (cardToken !== null && !cardTokenSchema.safeParse(cardToken).success) return { ok: false, reason: "card_not_found" };
@@ -114,7 +116,8 @@ export async function linkTicketToCard(pool: Pool, ticketToken: string, cardToke
         if (!program?.active) return { ok: false, reason: "no_program" };
         const { rows: t } = await client.query<{ eligible: boolean }>(
           `select (status <> 'cancelled' and not is_test and created_at > now() - make_interval(days => $2)) as eligible
-           from tickets where id = $1`,
+           from tickets where id = $1
+           for update`,
           [ticket.id, LINK_WINDOW_DAYS],
         );
         if (!t[0].eligible) return { ok: false, reason: "not_eligible" };
@@ -128,6 +131,8 @@ export async function linkTicketToCard(pool: Pool, ticketToken: string, cardToke
           card = found.rows[0];
           if (!card) return { ok: false, reason: "card_not_found" };
         } else {
+          const { rowCount: alreadyLinked } = await client.query("select 1 from loyalty_stamps where ticket_id = $1", [ticket.id]);
+          if (alreadyLinked) return { ok: false, reason: "already_linked" };
           const created = await client.query<{ id: string; token: string; code: string }>(
             "insert into loyalty_cards (establishment_id, token, code) values ($1, $2, $3) returning id, token, code",
             [ticket.establishmentId, randomBytes(16).toString("base64url"), newCode()],

@@ -19,7 +19,16 @@ import {
   revokeScreen,
   ticketInputSchema,
 } from "./tickets";
-import { clearOldTicketPii, nextDueAt, processDueJobs, runDueWork, type PushMessage, type PushTarget, type Pusher } from "./worker";
+import {
+  clearOldAuthRecords,
+  clearOldTicketPii,
+  nextDueAt,
+  processDueJobs,
+  runDueWork,
+  type PushMessage,
+  type PushTarget,
+  type Pusher,
+} from "./worker";
 
 let app: Pool;
 let worker: Pool;
@@ -364,6 +373,49 @@ describe("worker", () => {
     expect(rows[0]).toEqual({ customer_name: null, note: null, cleared: true });
   });
 
+  it("deletes old login codes, expired sessions and finished jobs, and nothing newer", async () => {
+    const shop = await newShop();
+    const email = `cleanup-${randomUUID()}@example.com`;
+    const user = await owner.query<{ id: string }>("insert into app_users (email) values ($1) returning id", [email]);
+    const hash = (n: number) => Buffer.alloc(32, n);
+    await owner.query(
+      `insert into login_codes (email, code_hash, expires_at, created_at) values
+         ($1, $2, now() - interval '3 days', now() - interval '3 days'),
+         ($1, $3, now() + interval '10 minutes', now())`,
+      [email, hash(1), hash(2)],
+    );
+    await owner.query(
+      `insert into sessions (token_hash, user_id, expires_at) values
+         ($1, $3, now() - interval '1 minute'), ($2, $3, now() + interval '1 day')`,
+      [hash(3), hash(4), user.rows[0].id],
+    );
+    await owner.query("select set_config('app.establishment_id', $1, false)", [shop.establishmentId]);
+    await owner.query(
+      `insert into jobs (establishment_id, kind, done_at) values
+         ($1, 'ticket_ready_push', now() - interval '8 days'), ($1, 'ticket_ready_push', now()),
+         ($1, 'ticket_ready_push', null)`,
+      [shop.establishmentId],
+    );
+
+    expect(await clearOldAuthRecords(worker)).toBeGreaterThanOrEqual(3);
+    const left = await owner.query<{ codes: number; sessions: number; jobs: number }>(
+      `select (select count(*)::int from login_codes where email = $1) as codes,
+              (select count(*)::int from sessions where user_id = $2) as sessions,
+              (select count(*)::int from jobs where establishment_id = $3) as jobs`,
+      [email, user.rows[0].id, shop.establishmentId],
+    );
+    expect(left.rows[0]).toEqual({ codes: 1, sessions: 1, jobs: 2 });
+
+    // The worker can delete these rows but never read a code or a session hash.
+    for (const sql of ["select code_hash from login_codes", "select token_hash from sessions"]) {
+      const outcome = await worker.query(sql).then(
+        () => "allowed",
+        (e: { code: string }) => e.code,
+      );
+      expect(outcome).toBe("42501");
+    }
+  });
+
   it("the worker role cannot touch menus or users", async () => {
     const menu = await worker.query("select count(*)::int as n from menu_items").then(
       () => "allowed",
@@ -422,6 +474,13 @@ describe("screens", () => {
 
     await markReady(app, shop.establishmentId, newest.id);
     expect((await getScreenView(app, counter.token))?.counter?.number).toBe("10");
+
+    // Once its customer opens the order page, the code leaves the screen.
+    const later = await ticket(shop, "14");
+    expect((await getScreenView(app, counter.token))?.counter?.number).toBe("14");
+    await getCustomerTicket(app, later.publicToken);
+    expect((await getScreenView(app, counter.token))?.counter?.number).toBe("10");
+    expect((await getCustomerTicket(app, later.publicToken))?.number).toBe("14");
 
     await withTenant(app, shop.establishmentId, (c) =>
       c.query("update tickets set created_at = now() - interval '4 minutes' where id = $1", [older.id]),

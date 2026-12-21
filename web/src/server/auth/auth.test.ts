@@ -1,7 +1,13 @@
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createEstablishment } from "../establishments";
-import { MAX_ATTEMPTS_PER_CODE, requestLoginCode, verifyLoginCode, type LoginCodeSender } from "./login-codes";
+import {
+  MAX_ATTEMPTS_PER_CODE,
+  MAX_CODES_PER_EMAIL_PER_DAY,
+  requestLoginCode,
+  verifyLoginCode,
+  type LoginCodeSender,
+} from "./login-codes";
 import { createSession, deleteSession, resolveSession, setActiveEstablishment } from "./sessions";
 
 const secret = Buffer.from("test-secret-test-secret-test-secret-1234", "utf8");
@@ -129,6 +135,37 @@ describe("sign-in codes", () => {
       results.push(await requestLoginCode(app, { email: uniqueEmail(), ip }, { secret, sender }));
     }
     expect(results.at(-1)).toEqual({ ok: false, reason: "rate_limited" });
+  });
+
+  it("accepts the code typed with Arabic-Indic digits", async () => {
+    const email = uniqueEmail();
+    const sender = new RecordingSender();
+    await requestLoginCode(app, { email, ip: null }, { secret, sender });
+    const arabic = sender.last().replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)));
+    const verified = await verifyLoginCode(app, { email, code: ` ${arabic} ` }, { secret });
+    expect(verified.ok).toBe(true);
+  });
+
+  it("caps codes per email per day, counting only the last 24 hours", async () => {
+    const email = uniqueEmail();
+    // Earlier requests spread over the day, outside the 15-minute window.
+    for (let i = 0; i < MAX_CODES_PER_EMAIL_PER_DAY; i++) {
+      await owner.query(
+        `insert into login_codes (email, code_hash, expires_at, created_at, consumed_at)
+         values ($1, $2, now() - interval '1 hour', now() - make_interval(hours => $3), now())`,
+        [email, Buffer.alloc(32), i + 1],
+      );
+    }
+    const sender = new RecordingSender();
+    expect(await requestLoginCode(app, { email, ip: null }, { secret, sender })).toEqual({ ok: false, reason: "daily_limit" });
+    expect(sender.sent).toHaveLength(0);
+
+    // Once the oldest request is more than a day old, a new code is allowed again.
+    await owner.query(
+      "update login_codes set created_at = now() - interval '25 hours' where email = $1 and created_at < now() - interval '9 hours'",
+      [email],
+    );
+    expect((await requestLoginCode(app, { email, ip: null }, { secret, sender })).ok).toBe(true);
   });
 
   it("rejects a malformed email or code without touching the database", async () => {

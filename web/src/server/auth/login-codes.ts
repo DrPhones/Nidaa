@@ -8,6 +8,13 @@ export const MAX_ATTEMPTS_PER_CODE = 5;
 export const MAX_CODES_PER_EMAIL = 3;
 export const MAX_CODES_PER_IP = 10;
 export const RATE_WINDOW_MINUTES = 15;
+/**
+ * Daily caps on top of the 15-minute window. With 5 guesses per code they bound a
+ * targeted guess at 50 a day per email (about 0.15% over 30 days for a 6-digit
+ * code), and stop anyone from filling a victim's inbox with codes.
+ */
+export const MAX_CODES_PER_EMAIL_PER_DAY = 10;
+export const MAX_CODES_PER_IP_PER_DAY = 30;
 
 export const emailSchema = z
   .string()
@@ -16,14 +23,21 @@ export const emailSchema = z
   .max(254)
   .pipe(z.email());
 
-const codeSchema = z.string().trim().regex(/^\d{6}$/);
+/** Arabic-Indic (٠-٩) and Persian (۰-۹) digits, as phone keyboards type them, become 0-9. */
+function westernDigits(value: string): string {
+  return value.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) & 0xf));
+}
+
+const codeSchema = z.string().transform(westernDigits).pipe(z.string().trim().regex(/^[0-9]{6}$/));
 
 export interface LoginCodeSender {
   /** Delivers the code. `idempotencyKey` is stable for this one code. */
   send(email: string, code: string, idempotencyKey: string): Promise<void>;
 }
 
-export type RequestCodeResult = { ok: true; email: string } | { ok: false; reason: "invalid_email" | "rate_limited" };
+export type RequestCodeResult =
+  | { ok: true; email: string }
+  | { ok: false; reason: "invalid_email" | "rate_limited" | "daily_limit" };
 
 export type VerifyCodeResult =
   | { ok: true; userId: string; email: string }
@@ -59,18 +73,20 @@ export async function requestLoginCode(
 
   const codeId = await withDbContext(pool, {}, async (client) => {
     await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`login:${email}`]);
-    const { rows: counts } = await client.query<{ by_email: number; by_ip: number }>(
+    const { rows: counts } = await client.query<{ by_email: number; by_ip: number; day_email: number; day_ip: number }>(
       `select
-         count(*) filter (where email = $1)::int as by_email,
-         count(*) filter (where $2::text is not null and ip = $2)::int as by_ip
+         count(*) filter (where email = $1 and created_at > now() - make_interval(mins => $3))::int as by_email,
+         count(*) filter (where $2::text is not null and ip = $2 and created_at > now() - make_interval(mins => $3))::int as by_ip,
+         count(*) filter (where email = $1)::int as day_email,
+         count(*) filter (where $2::text is not null and ip = $2)::int as day_ip
        from login_codes
-       where created_at > now() - make_interval(mins => $3)
+       where created_at > now() - interval '1 day'
          and (email = $1 or ($2::text is not null and ip = $2))`,
       [email, ip, RATE_WINDOW_MINUTES],
     );
-    if (counts[0].by_email >= MAX_CODES_PER_EMAIL || counts[0].by_ip >= MAX_CODES_PER_IP) {
-      return null;
-    }
+    const c = counts[0];
+    if (c.day_email >= MAX_CODES_PER_EMAIL_PER_DAY || c.day_ip >= MAX_CODES_PER_IP_PER_DAY) return "daily_limit";
+    if (c.by_email >= MAX_CODES_PER_EMAIL || c.by_ip >= MAX_CODES_PER_IP) return "rate_limited";
     await client.query("update login_codes set consumed_at = now() where email = $1 and consumed_at is null", [email]);
     const { rows } = await client.query<{ id: string }>(
       `insert into login_codes (email, code_hash, expires_at, ip)
@@ -78,11 +94,11 @@ export async function requestLoginCode(
        returning id`,
       [email, hashCode(deps.secret, email, code), CODE_TTL_MINUTES, ip],
     );
-    return rows[0].id;
+    return { id: rows[0].id };
   });
-  if (codeId === null) return { ok: false, reason: "rate_limited" };
+  if (codeId === "rate_limited" || codeId === "daily_limit") return { ok: false, reason: codeId };
 
-  await deps.sender.send(email, code, `login-code/${codeId}`);
+  await deps.sender.send(email, code, `login-code/${codeId.id}`);
   return { ok: true, email };
 }
 

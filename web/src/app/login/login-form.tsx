@@ -40,7 +40,6 @@ export function LoginForm() {
             <input
               name="code"
               inputMode="numeric"
-              pattern="[0-9]{6}"
               maxLength={6}
               required
               autoComplete="one-time-code"
@@ -51,10 +50,32 @@ export function LoginForm() {
           <button name="intent" value="verify" disabled={pending} className="btn-primary">
             {pending ? "جارٍ التحقق…" : "دخول"}
           </button>
-          <button name="intent" value="restart" formNoValidate disabled={pending} className="btn-link">
-            استخدم بريداً آخر
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              name="intent"
+              value="resend"
+              formNoValidate
+              disabled={pending}
+              className="btn-link inline-flex min-h-11 items-center"
+            >
+              أرسل رمزاً جديداً
+            </button>
+            <button
+              name="intent"
+              value="restart"
+              formNoValidate
+              disabled={pending}
+              className="btn-link inline-flex min-h-11 items-center"
+            >
+              استخدم بريداً آخر
+            </button>
+          </div>
         </>
+      )}
+      {state.notice && (
+        <p role="status" className="rounded-lg bg-zinc-100 p-3 text-sm text-zinc-800">
+          {state.notice}
+        </p>
       )}
       {state.message && (
         <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">

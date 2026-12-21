@@ -3,7 +3,15 @@ import { IDEMPOTENCY_TTL_HOURS } from "./api-keys";
 import { signWebhook, webhookSecret } from "./webhooks";
 
 export const MAX_JOB_ATTEMPTS = 5;
-const LOCK_SECONDS = 60;
+/**
+ * How long a claimed batch stays locked. Jobs and their pushes run side by
+ * side, and each push gives up after 10 seconds; on Workers at most 6 outbound
+ * requests are open at once, so a batch of 20 orders with a device or two each
+ * finishes in about a minute even when every push service is slow. Should a
+ * batch outlive its lock anyway, the job is rung twice, and the per-ticket push
+ * topic makes the second ring replace the first.
+ */
+const LOCK_SECONDS = 120;
 
 export type PushTarget = { endpoint: string; p256dh: string; auth: string };
 export type PushMessage = { title: string; body: string; url: string; tag: string };
@@ -37,25 +45,28 @@ export async function processDueJobs(pool: Pool, pusher: Pusher, limit = 20): Pr
     [limit, LOCK_SECONDS],
   );
 
-  for (const job of jobs) {
-    try {
-      if (job.kind === "ticket_ready_push" && job.ticket_id) {
-        await ringTicket(pool, job.ticket_id, pusher);
-      }
-      await pool.query("update jobs set done_at = now(), locked_until = null, last_error = null where id = $1", [job.id]);
-    } catch (error) {
-      const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
-      if (job.attempts >= MAX_JOB_ATTEMPTS) {
-        await pool.query("update jobs set done_at = now(), locked_until = null, last_error = $2 where id = $1", [job.id, message]);
-      } else {
-        await pool.query(
-          "update jobs set run_at = now() + interval '30 seconds', locked_until = null, last_error = $2 where id = $1",
-          [job.id, message],
-        );
-      }
+  // Side by side: one slow push service must not hold up the other orders' rings.
+  await Promise.all(jobs.map((job) => runJob(pool, job, pusher)));
+  return jobs.length;
+}
+
+async function runJob(pool: Pool, job: ClaimedJob, pusher: Pusher): Promise<void> {
+  try {
+    if (job.kind === "ticket_ready_push" && job.ticket_id) {
+      await ringTicket(pool, job.ticket_id, pusher);
+    }
+    await pool.query("update jobs set done_at = now(), locked_until = null, last_error = null where id = $1", [job.id]);
+  } catch (error) {
+    const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+    if (job.attempts >= MAX_JOB_ATTEMPTS) {
+      await pool.query("update jobs set done_at = now(), locked_until = null, last_error = $2 where id = $1", [job.id, message]);
+    } else {
+      await pool.query(
+        "update jobs set run_at = now() + interval '30 seconds', locked_until = null, last_error = $2 where id = $1",
+        [job.id, message],
+      );
     }
   }
-  return jobs.length;
 }
 
 /**
@@ -85,16 +96,14 @@ async function ringTicket(pool: Pool, ticketId: string, pusher: Pusher): Promise
   };
   const topic = ticketId.replaceAll("-", ""); // 32 chars, URL-safe
 
-  let failures = 0;
-  for (const target of targets) {
-    try {
-      // External call: no database transaction is open here.
+  // External calls, all devices at once: no database transaction is open here.
+  const results = await Promise.allSettled(
+    targets.map(async (target) => {
       const outcome = await pusher.send(target, message, topic);
       if (outcome === "gone") await pool.query("delete from push_subscriptions where id = $1", [target.id]);
-    } catch {
-      failures++;
-    }
-  }
+    }),
+  );
+  const failures = results.filter((r) => r.status === "rejected").length;
   if (failures > 0 && failures === targets.length) {
     throw new Error(`push failed for all ${failures} subscription(s)`);
   }
@@ -108,6 +117,18 @@ export async function clearExpiredApiRecords(pool: Pool): Promise<number> {
   );
   const rate = await pool.query(`delete from api_rate where window_start < now() - interval '1 hour'`);
   return (idempotency.rowCount ?? 0) + (rate.rowCount ?? 0);
+}
+
+/**
+ * Deletes sign-in records nobody needs any more: login codes after 2 days (the
+ * request limits look back one day), sessions once expired, and finished
+ * background jobs after 7 days.
+ */
+export async function clearOldAuthRecords(pool: Pool): Promise<number> {
+  const codes = await pool.query("delete from login_codes where created_at < now() - interval '2 days'");
+  const sessions = await pool.query("delete from sessions where expires_at < now()");
+  const jobs = await pool.query("delete from jobs where done_at < now() - interval '7 days'");
+  return (codes.rowCount ?? 0) + (sessions.rowCount ?? 0) + (jobs.rowCount ?? 0);
 }
 
 /**
