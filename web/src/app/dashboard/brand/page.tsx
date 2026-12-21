@@ -30,8 +30,8 @@ async function Brand() {
           <div className="flex items-center gap-4">
             {/* eslint-disable-next-line @next/next/no-img-element -- the shop's own small logo, served by our route */}
             <img src={`/api/e/${slug}/logo?v=${branding.logoVersion}`} alt="الشعار الحالي" className="h-16 w-16 rounded-lg object-contain" />
-            <ActionForm action={removeLogoAction} className="flex flex-col gap-1">
-              <button className="btn-danger">حذف الشعار</button>
+            <ActionForm action={removeLogoAction} className="flex flex-col gap-1" confirm="حذف الشعار؟">
+              <button className="btn-danger min-h-11">حذف الشعار</button>
             </ActionForm>
           </div>
         ) : (
@@ -52,7 +52,7 @@ async function Brand() {
         </ActionForm>
         <ActionForm action={setBrandColorAction} className="flex flex-col gap-1">
           <input type="hidden" name="useDefault" value="1" />
-          <button className="btn-link self-start">الرجوع للون الافتراضي</button>
+          <button className="btn-link inline-flex min-h-11 items-center self-start">الرجوع للون الافتراضي</button>
         </ActionForm>
         <div style={brandStyle(branding)} className="flex items-center gap-3">
           <span className="btn-primary pointer-events-none">مثال زر</span>
@@ -60,7 +60,7 @@ async function Brand() {
         </div>
       </section>
 
-      <Link href={`/m/${slug}`} className="btn-link self-start" target="_blank">
+      <Link href={`/m/${slug}`} className="btn-link inline-flex min-h-11 items-center self-start" target="_blank">
         معاينة صفحة المنيو
       </Link>
     </div>
@@ -70,7 +70,7 @@ async function Brand() {
 export default function BrandPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 p-6">
-      <Link href="/dashboard" className="btn-link self-start">
+      <Link href="/dashboard" className="btn-link inline-flex min-h-11 items-center self-start">
         → لوحة التحكم
       </Link>
       <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>

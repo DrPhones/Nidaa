@@ -116,16 +116,20 @@ function ItemRow({ item, sections }: { item: MenuItem; sections: MenuSection[] }
         <ActionForm action={togglePublishedAction} className="flex flex-col gap-1">
           <input type="hidden" name="itemId" value={item.id} />
           <input type="hidden" name="publish" value={item.status === "published" ? "0" : "1"} />
-          <button className="btn-secondary px-3 py-1.5 text-sm">{item.status === "published" ? "إخفاء" : "نشر"}</button>
+          <button className="btn-secondary min-h-11 px-3 py-2 text-sm">{item.status === "published" ? "إخفاء" : "نشر"}</button>
         </ActionForm>
         <ActionForm action={toggleSoldOutAction} className="flex flex-col gap-1">
           <input type="hidden" name="itemId" value={item.id} />
           <input type="hidden" name="soldOut" value={item.soldOut ? "0" : "1"} />
-          <button className="btn-secondary px-3 py-1.5 text-sm">{item.soldOut ? "متوفر" : "نفد اليوم"}</button>
+          <button className="btn-secondary min-h-11 px-3 py-2 text-sm">{item.soldOut ? "متوفر" : "نفد اليوم"}</button>
         </ActionForm>
-        <ActionForm action={deleteItemAction} className="flex flex-col gap-1">
+        <ActionForm
+          action={deleteItemAction}
+          className="flex flex-col gap-1"
+          confirm={`حذف «${item.nameAr}» من المنيو؟`}
+        >
           <input type="hidden" name="itemId" value={item.id} />
-          <button className="btn-danger">حذف</button>
+          <button className="btn-danger min-h-11">حذف</button>
         </ActionForm>
       </div>
       {item.options.length > 0 && (
@@ -140,9 +144,12 @@ function ItemRow({ item, sections }: { item: MenuItem; sections: MenuSection[] }
                 </span>{" "}
                 ر.س
               </span>
-              <ActionForm action={deleteOptionAction} className="flex">
+              <ActionForm action={deleteOptionAction} className="flex items-center gap-1" confirm={`حذف «${o.nameAr}»؟`}>
                 <input type="hidden" name="optionId" value={o.id} />
-                <button className="rounded-full px-2 text-red-700" aria-label={`حذف ${o.nameAr}`}>
+                <button
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-lg text-red-700 hover:bg-red-50"
+                  aria-label={`حذف ${o.nameAr}`}
+                >
                   ×
                 </button>
               </ActionForm>
@@ -151,7 +158,7 @@ function ItemRow({ item, sections }: { item: MenuItem; sections: MenuSection[] }
         </ul>
       )}
       <details>
-        <summary className="btn-link cursor-pointer">أحجام وإضافات</summary>
+        <summary className="btn-link cursor-pointer py-3">أحجام وإضافات</summary>
         <ActionForm action={addOptionAction} className="mt-2 flex flex-wrap items-end gap-2">
           <input type="hidden" name="itemId" value={item.id} />
           <select name="kind" className="input w-28" aria-label="النوع">
@@ -174,7 +181,7 @@ function ItemRow({ item, sections }: { item: MenuItem; sections: MenuSection[] }
         <p className="mt-1 text-xs text-zinc-500">الحجم: سعره كاملاً. الإضافة: المبلغ الزائد على سعر الصنف.</p>
       </details>
       <details>
-        <summary className="btn-link cursor-pointer">تعديل</summary>
+        <summary className="btn-link cursor-pointer py-3">تعديل</summary>
         <ActionForm action={updateItemAction} className="mt-3 flex flex-col gap-3">
           <input type="hidden" name="itemId" value={item.id} />
           <ItemFields sections={sections} item={item} sectionId={item.sectionId} />
@@ -197,17 +204,17 @@ async function MenuEditor() {
           <p className="text-sm text-zinc-600">{auth.active.establishmentName}</p>
         </div>
         <div className="flex flex-wrap gap-4">
-          <Link href="/dashboard/menu/qr" className="btn-link">
+          <Link href="/dashboard/menu/qr" className="btn-link inline-flex min-h-11 items-center">
             باركود للطباعة
           </Link>
-          <Link href={`/m/${auth.active.establishmentSlug}`} className="btn-link" target="_blank">
+          <Link href={`/m/${auth.active.establishmentSlug}`} className="btn-link inline-flex min-h-11 items-center" target="_blank">
             معاينة المنيو
           </Link>
         </div>
       </header>
 
       <details className="rounded-xl border border-zinc-200 bg-white p-4" open={sections.length === 0}>
-        <summary className="cursor-pointer font-semibold">استيراد المنيو من صورة</summary>
+        <summary className="cursor-pointer py-2.5 font-semibold">استيراد المنيو من صورة</summary>
         <div className="mt-3">
           <ImportForm />
         </div>
@@ -217,13 +224,17 @@ async function MenuEditor() {
         <section key={section.id} className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold">{section.nameAr}</h2>
-            <ActionForm action={deleteSectionAction} className="flex flex-col gap-1">
+            <ActionForm
+              action={deleteSectionAction}
+              className="flex flex-col gap-1"
+              confirm={`حذف قسم «${section.nameAr}»؟`}
+            >
               <input type="hidden" name="sectionId" value={section.id} />
-              <button className="btn-danger">حذف القسم</button>
+              <button className="btn-danger min-h-11">حذف القسم</button>
             </ActionForm>
           </div>
           <details>
-            <summary className="btn-link cursor-pointer">تعديل اسم القسم</summary>
+            <summary className="btn-link cursor-pointer py-3">تعديل اسم القسم</summary>
             <ActionForm action={updateSectionAction} className="mt-2 flex flex-wrap items-end gap-2">
               <input type="hidden" name="sectionId" value={section.id} />
               <input name="nameAr" required maxLength={80} defaultValue={section.nameAr} className="input max-w-xs" />
@@ -241,7 +252,7 @@ async function MenuEditor() {
             <p className="text-sm text-zinc-500">لا أصناف بعد.</p>
           )}
           <details>
-            <summary className="btn-link cursor-pointer">+ إضافة صنف</summary>
+            <summary className="btn-link cursor-pointer py-3">+ إضافة صنف</summary>
             <ActionForm action={createItemAction} className="mt-3 flex flex-col gap-3">
               <ItemFields sections={sections} sectionId={section.id} />
               <button className="btn-primary self-start">إضافة</button>
@@ -265,7 +276,7 @@ async function MenuEditor() {
 export default function MenuPage() {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 p-6">
-      <Link href="/dashboard" className="btn-link self-start">
+      <Link href="/dashboard" className="btn-link inline-flex min-h-11 items-center self-start">
         → لوحة التحكم
       </Link>
       <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>

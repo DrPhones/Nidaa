@@ -29,7 +29,7 @@ async function ApiKeys() {
       <p className="text-sm text-zinc-600">
         يستخدمها نظام الكاشير لإنشاء الطلبات وتعليمها «جاهز» تلقائياً. مفتاح التجربة لا يرن أي جوال ولا يظهر على
         الشاشات. ألغِ أي مفتاح تشك أنه تسرّب فوراً.{" "}
-        <a href="/api/v1/openapi.json" target="_blank" className="btn-link">
+        <a href="/api/v1/openapi.json" target="_blank" className="btn-link inline-block py-3">
           وثائق الـ API
         </a>
       </p>
@@ -47,9 +47,14 @@ async function ApiKeys() {
                 {k.lastUsedAt ? `آخر استخدام ${dateFormat.format(k.lastUsedAt)}` : "لم يُستخدم بعد"}
               </span>
             </div>
-            <ActionForm action={revokeApiKeyAction} className="flex flex-col gap-1">
+            <ActionForm
+              action={revokeApiKeyAction}
+              className="flex flex-col gap-1"
+              confirm={`إلغاء مفتاح «${k.name}»؟ يتوقف نظام الكاشير الذي يستخدمه فوراً.`}
+              confirmLabel="نعم، ألغِ المفتاح"
+            >
               <input type="hidden" name="keyId" value={k.id} />
-              <button className="btn-danger">إلغاء المفتاح</button>
+              <button className="btn-danger min-h-11">إلغاء المفتاح</button>
             </ActionForm>
           </li>
         ))}
@@ -77,9 +82,14 @@ async function ApiKeys() {
                     : `آخر إرسال فشل${e.lastStatus ? ` (${e.lastStatus})` : ""}`}
               </span>
             </div>
-            <ActionForm action={disableWebhookAction} className="flex flex-col gap-1">
+            <ActionForm
+              action={disableWebhookAction}
+              className="flex flex-col gap-1"
+              confirm="إيقاف الإرسال لهذا الرابط؟"
+              confirmLabel="نعم، أوقف"
+            >
               <input type="hidden" name="endpointId" value={e.id} />
-              <button className="btn-danger">إيقاف</button>
+              <button className="btn-danger min-h-11">إيقاف</button>
             </ActionForm>
           </li>
         ))}
@@ -92,7 +102,7 @@ async function ApiKeys() {
 export default function ApiKeysPage() {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 p-6">
-      <Link href="/dashboard" className="btn-link self-start">
+      <Link href="/dashboard" className="btn-link inline-flex min-h-11 items-center self-start">
         → لوحة التحكم
       </Link>
       <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>

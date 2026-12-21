@@ -129,7 +129,7 @@ async function Reports({ searchParams }: { searchParams: Promise<{ branch?: stri
 export default function ReportsPage({ searchParams }: PageProps<"/dashboard/reports">) {
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-6">
-      <Link href="/dashboard" className="btn-link self-start">
+      <Link href="/dashboard" className="btn-link inline-flex min-h-11 items-center self-start">
         → لوحة التحكم
       </Link>
       <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>

@@ -40,9 +40,14 @@ async function Team() {
                 </span>
               </div>
               {m.role !== "owner" && (
-                <ActionForm action={removeStaffAction} className="flex flex-col gap-1">
+                <ActionForm
+                  action={removeStaffAction}
+                  className="flex flex-col gap-1"
+                  confirm={`إزالة ${m.email}؟ يتوقف دخوله فوراً.`}
+                  confirmLabel="نعم، أزِل"
+                >
                   <input type="hidden" name="userId" value={m.userId} />
-                  <button className="btn-danger">إزالة</button>
+                  <button className="btn-danger min-h-11">إزالة</button>
                 </ActionForm>
               )}
             </li>
@@ -73,7 +78,7 @@ async function Team() {
 export default function TeamPage() {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 p-6">
-      <Link href="/dashboard" className="btn-link self-start">
+      <Link href="/dashboard" className="btn-link inline-flex min-h-11 items-center self-start">
         → لوحة التحكم
       </Link>
       <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>

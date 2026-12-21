@@ -66,14 +66,17 @@ export function ImportForm() {
         startTransition(() => formAction(data));
       }}
     >
-      <input
-        type="file"
-        name="photo"
-        accept="image/jpeg,image/png,image/webp,image/heic"
-        multiple
-        disabled={busy}
-        className="text-sm"
-      />
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">صور المنيو</span>
+        <input
+          type="file"
+          name="photo"
+          accept="image/jpeg,image/png,image/webp,image/heic"
+          multiple
+          disabled={busy}
+          className="text-sm file:me-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border file:border-zinc-300 file:bg-white file:px-4 file:font-medium"
+        />
+      </label>
       <p className="text-xs text-zinc-500">
         حتى {MAX_PHOTOS} صور لصفحات المنيو بالترتيب، بوضوح وإضاءة جيدة. الأصناف تُضاف كمسودات، وكل سعر يحتاج مراجعتك قبل
         النشر.

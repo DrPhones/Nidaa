@@ -25,7 +25,7 @@ async function Dashboard() {
           </p>
         </div>
         <form action={logoutAction}>
-          <button className="btn-link">خروج</button>
+          <button className="btn-link inline-flex min-h-11 min-w-11 items-center justify-center">خروج</button>
         </form>
       </header>
 
@@ -118,7 +118,7 @@ async function Dashboard() {
       )}
 
       {auth.memberships.some((m) => m.role === "owner") && (
-        <Link href="/onboarding" className="btn-link self-start">
+        <Link href="/onboarding" className="btn-link inline-flex min-h-11 items-center self-start">
           + منشأة جديدة
         </Link>
       )}

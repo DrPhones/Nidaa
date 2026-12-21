@@ -46,7 +46,7 @@ export function NewTicketForm({ branchId }: { branchId: string }) {
           <div className="flex flex-col gap-1">
             <span className="text-lg font-bold">طلب {state.number}</span>
             <span className="text-sm text-zinc-600">يمسح العميل الرمز ليتابع طلبه ويصله التنبيه.</span>
-            <a href={state.link} target="_blank" className="btn-link" dir="ltr">
+            <a href={state.link} target="_blank" className="btn-link inline-block break-all py-3" dir="ltr">
               {state.link}
             </a>
           </div>

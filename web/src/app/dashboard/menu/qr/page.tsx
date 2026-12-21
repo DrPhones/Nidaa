@@ -38,7 +38,7 @@ async function QrSheet({ searchParams }: { searchParams: Promise<{ tables?: stri
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-3 print:hidden">
-        <Link href="/dashboard/menu" className="btn-link self-start">
+        <Link href="/dashboard/menu" className="btn-link inline-flex min-h-11 items-center self-start">
           → المنيو
         </Link>
         <h1 className="text-2xl font-bold">باركود المنيو للطباعة</h1>
