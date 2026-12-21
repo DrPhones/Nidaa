@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { chime, unlockSound } from "@/components/chime";
+import { LoyaltyBox } from "./loyalty-box";
+import { initialPushState, registerSubscription, type PushState } from "./push-state";
 import { RatingForm, type RatingState } from "./rating-form";
 
 type Status = "waiting" | "ready" | "seen" | "handed_over" | "cancelled";
@@ -13,8 +15,6 @@ const LABEL: Record<Status, string> = {
   handed_over: "تم الاستلام. بالعافية!",
   cancelled: "أُلغي الطلب",
 };
-
-type PushState = "unknown" | "unsupported" | "needs-home-screen" | "off" | "on" | "denied" | "error";
 
 function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   const padded = (value + "=".repeat((4 - (value.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
@@ -32,18 +32,21 @@ function isStandalone(): boolean {
   return window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 }
 
-async function detectPush(vapidPublicKey: string | null): Promise<PushState> {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !vapidPublicKey) {
-    return isIos() && !isStandalone() ? "needs-home-screen" : "unsupported";
-  }
-  if (Notification.permission === "denied") return "denied";
-  try {
-    const registration = await navigator.serviceWorker.getRegistration();
-    const existing = await registration?.pushManager.getSubscription();
-    return existing ? "on" : "off";
-  } catch {
-    return "off";
-  }
+function detectPush(token: string, vapidPublicKey: string | null, ticketOpen: boolean): Promise<PushState> {
+  const supported =
+    "serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined" && !!vapidPublicKey;
+  return initialPushState({
+    supported,
+    needsHomeScreen: isIos() && !isStandalone(),
+    permission: supported ? Notification.permission : "default",
+    ticketOpen,
+    existingSubscription: async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      const existing = await registration?.pushManager.getSubscription();
+      return existing?.toJSON() ?? null;
+    },
+    register: (subscription) => registerSubscription(token, subscription),
+  });
 }
 
 export function TicketLive({
@@ -53,6 +56,7 @@ export function TicketLive({
   initialComing,
   initialRating,
   vapidPublicKey,
+  loyalty,
 }: {
   token: string;
   number: string;
@@ -60,6 +64,8 @@ export function TicketLive({
   initialComing: boolean;
   initialRating: RatingState;
   vapidPublicKey: string | null;
+  /** The shop's stamp program, when it has an active one for this order. */
+  loyalty: { slug: string; program: { stampsRequired: number; reward: string } } | null;
 }) {
   const [status, setStatus] = useState<Status>(initialStatus);
   const [coming, setComing] = useState(initialComing);
@@ -110,15 +116,16 @@ export function TicketLive({
   }, [status, token]);
 
   // Push support can only be detected in the browser, so it is read after mount.
+  // A subscription left from an earlier order is registered for this one too.
   useEffect(() => {
     let cancelled = false;
-    void detectPush(vapidPublicKey).then((next) => {
+    void detectPush(token, vapidPublicKey, initialStatus === "waiting").then((next) => {
       if (!cancelled) setPush(next);
     });
     return () => {
       cancelled = true;
     };
-  }, [vapidPublicKey]);
+  }, [initialStatus, token, vapidPublicKey]);
 
   const sayComing = useCallback(async () => {
     setComing(true);
@@ -145,75 +152,77 @@ export function TicketLive({
         userVisibleOnly: true,
         applicationServerKey: base64UrlToBytes(vapidPublicKey),
       });
-      const response = await fetch(`/api/t/${token}/subscribe`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(subscription.toJSON()),
-      });
-      setPush(response.ok ? "on" : "error");
+      setPush((await registerSubscription(token, subscription.toJSON())) ? "on" : "error");
     } catch {
       setPush("error");
     }
   }, [token, vapidPublicKey]);
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-6 p-6 text-center" onClick={unlockSound}>
-      <p className="text-sm text-zinc-500">رقم طلبك</p>
-      <p
-        className={`text-7xl font-black tracking-wider ${ready ? "text-brand" : "text-zinc-900"}`}
-        dir="ltr"
-        aria-live="polite"
-      >
-        {number}
-      </p>
-      <p
-        role="status"
-        className={`rounded-2xl px-6 py-4 text-xl font-bold ${ready ? "animate-pulse bg-brand text-white" : "bg-zinc-100 text-zinc-800"}`}
-      >
-        {LABEL[status]}
-      </p>
+    <>
+      <div className="flex flex-1 flex-col items-center justify-center gap-6 p-6 text-center" onClick={unlockSound}>
+        <p className="text-sm text-zinc-500">رقم طلبك</p>
+        <p
+          className={`text-7xl font-black tracking-wider ${ready ? "text-brand" : "text-zinc-900"}`}
+          dir="ltr"
+          aria-live="polite"
+        >
+          {number}
+        </p>
+        <p
+          role="status"
+          className={`rounded-2xl px-6 py-4 text-xl font-bold ${ready ? "bg-brand text-white motion-safe:animate-pulse" : "bg-zinc-100 text-zinc-800"}`}
+        >
+          {LABEL[status]}
+        </p>
 
-      {ready &&
-        (coming ? (
-          <p className="text-sm text-emerald-700">أبلغنا الموظفين أنك في الطريق.</p>
-        ) : (
-          <button onClick={sayComing} className="btn-primary">
-            أنا جاي
-          </button>
-        ))}
+        {ready &&
+          (coming ? (
+            <p className="text-sm text-emerald-700">أبلغنا الموظفين أنك في الطريق.</p>
+          ) : (
+            <button onClick={sayComing} className="btn-primary">
+              أنا جاي
+            </button>
+          ))}
 
-      {status === "handed_over" && <RatingForm key={String(rating.canRate)} token={token} state={rating} />}
+        {status === "handed_over" && <RatingForm key={String(rating.canRate)} token={token} state={rating} />}
 
-      {status === "waiting" && (
-        <div className="flex max-w-sm flex-col items-center gap-3">
-          {push === "off" && (
-            <>
-              <button onClick={enablePush} className="btn-primary">
-                نبّهني لما يجهز طلبي
-              </button>
-              <p className="text-xs text-zinc-500">
-                للتنبيه بهذا الطلب فقط، ونحذفه بعد الاستلام.{" "}
-                <a href="/privacy" className="underline">
-                  الخصوصية
-                </a>
+        {status === "waiting" && (
+          <div className="flex max-w-sm flex-col items-center gap-3">
+            {push === "off" && (
+              <>
+                <button onClick={enablePush} className="btn-primary">
+                  نبّهني لما يجهز طلبي
+                </button>
+                <p className="text-xs text-zinc-500">
+                  للتنبيه بهذا الطلب فقط، ونحذفه بعد الاستلام.{" "}
+                  <a href="/privacy" className="underline">
+                    الخصوصية
+                  </a>
+                </p>
+              </>
+            )}
+            {push === "on" && <p className="text-sm text-emerald-700">التنبيهات مفعّلة. نرسل لك إشعاراً لما يجهز طلبك.</p>}
+            {push === "denied" && (
+              <p className="text-sm text-zinc-600">التنبيهات مرفوضة في المتصفح. أبقِ هذه الصفحة مفتوحة وسنرن لما يجهز.</p>
+            )}
+            {push === "needs-home-screen" && (
+              <p className="text-sm text-zinc-600">
+                على iPhone: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية» وافتح الطلب منها لتصلك التنبيهات. أو أبقِ
+                هذه الصفحة مفتوحة.
               </p>
-            </>
-          )}
-          {push === "on" && <p className="text-sm text-emerald-700">التنبيهات مفعّلة. نرسل لك إشعاراً لما يجهز طلبك.</p>}
-          {push === "denied" && (
-            <p className="text-sm text-zinc-600">التنبيهات مرفوضة في المتصفح. أبقِ هذه الصفحة مفتوحة وسنرن لما يجهز.</p>
-          )}
-          {push === "needs-home-screen" && (
-            <p className="text-sm text-zinc-600">
-              على iPhone: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية» وافتح الطلب منها لتصلك التنبيهات. أو أبقِ
-              هذه الصفحة مفتوحة.
-            </p>
-          )}
-          {(push === "unsupported" || push === "error") && (
-            <p className="text-sm text-zinc-600">أبقِ هذه الصفحة مفتوحة وسنرن لما يجهز طلبك.</p>
-          )}
+            )}
+            {(push === "unsupported" || push === "error") && (
+              <p className="text-sm text-zinc-600">أبقِ هذه الصفحة مفتوحة وسنرن لما يجهز طلبك.</p>
+            )}
+          </div>
+        )}
+      </div>
+      {loyalty && status !== "cancelled" && (
+        <div className="flex justify-center px-6 pb-4">
+          <LoyaltyBox token={token} slug={loyalty.slug} program={loyalty.program} collected={status === "handed_over"} />
         </div>
       )}
-    </div>
+    </>
   );
 }

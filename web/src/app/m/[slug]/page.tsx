@@ -2,15 +2,20 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ShopLogo } from "@/components/shop-logo";
+import { CURRENCY, formatAmount, formatPrice } from "@/lib/price";
 import { brandStyle, getPublicBranding } from "@/server/branding";
 import { getPool } from "@/server/db/pool";
 import { ALLERGEN_LABELS, getPublicMenu } from "@/server/menu";
 
 export const metadata: Metadata = { title: "المنيو" };
 
-function formatPrice(price: string): string {
-  // "25.50" -> "25.50", "25.00" -> "25"
-  return price.endsWith(".00") ? price.slice(0, -3) : price;
+/** An add-on price, "+3.00 ر.س": the sign is isolated left-to-right so it stays before the digits. */
+function AddonPrice({ price }: { price: string }) {
+  return (
+    <bdi className="whitespace-nowrap">
+      <bdi dir="ltr">+{formatAmount(price)}</bdi> {CURRENCY}
+    </bdi>
+  );
 }
 
 async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
@@ -31,7 +36,7 @@ async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
               <a
                 key={s.id}
                 href={`#s-${s.id}`}
-                className="shrink-0 rounded-full border border-zinc-300 px-3 py-1 text-sm whitespace-nowrap"
+                className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-zinc-300 px-4 text-sm whitespace-nowrap"
               >
                 {s.nameAr}
               </a>
@@ -52,7 +57,7 @@ async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
             {section.items.map((item) => (
               <li
                 key={item.id}
-                className={`flex flex-col gap-1 rounded-xl border border-zinc-200 bg-white p-4 ${item.soldOut ? "opacity-60" : ""}`}
+                className="flex flex-col gap-1 rounded-xl border border-zinc-200 bg-white p-4"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex flex-col">
@@ -63,7 +68,10 @@ async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
                       </span>
                     )}
                   </div>
-                  <span className="shrink-0 font-bold text-brand">{formatPrice(item.price)} ر.س</span>
+                  {/* Sold out: a muted price (not a faded card) keeps every text readable. */}
+                  <span className={`shrink-0 font-bold whitespace-nowrap ${item.soldOut ? "text-zinc-600" : "text-brand"}`}>
+                    {formatPrice(item.price)}
+                  </span>
                 </div>
                 {item.descriptionAr && <p className="text-sm text-zinc-700">{item.descriptionAr}</p>}
                 {item.options.some((o) => o.kind === "size") && (
@@ -72,7 +80,7 @@ async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
                       .filter((o) => o.kind === "size")
                       .map((o) => (
                         <li key={o.id} className="rounded-full bg-zinc-100 px-3 py-0.5">
-                          {o.nameAr} <span className="font-semibold">{formatPrice(o.price)} ر.س</span>
+                          {o.nameAr} <bdi className="font-semibold whitespace-nowrap">{formatPrice(o.price)}</bdi>
                         </li>
                       ))}
                   </ul>
@@ -85,7 +93,7 @@ async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
                       .map((o, i) => (
                         <span key={o.id}>
                           {i > 0 && "، "}
-                          {o.nameAr} <span dir="ltr">+{formatPrice(o.price)}</span> ر.س
+                          {o.nameAr} <AddonPrice price={o.price} />
                         </span>
                       ))}
                   </p>
@@ -102,7 +110,7 @@ async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
           </ul>
         </section>
       ))}
-      <footer className="px-4 py-8 text-center text-xs text-zinc-400">الأسعار بالريال السعودي</footer>
+      <footer className="px-4 py-8 text-center text-xs text-zinc-600">الأسعار بالريال السعودي</footer>
     </div>
   );
 }

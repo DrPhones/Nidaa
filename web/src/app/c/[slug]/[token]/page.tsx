@@ -65,7 +65,7 @@ async function Card({ params }: { params: Promise<{ slug: string; token: string 
         <DeleteCard slug={slug} token={token} />
       </section>
       <footer className="p-4 text-center">
-        <Link href={`/m/${card.establishmentSlug}`} className="btn-link">
+        <Link href={`/m/${card.establishmentSlug}`} className="btn-link inline-flex min-h-11 items-center">
           تصفّح المنيو
         </Link>
       </footer>
