@@ -65,7 +65,7 @@ export function ScreenLive({ token, initial }: { token: string; initial: PublicS
           {offline && <span className="rounded bg-red-600 px-2 py-1 text-sm">غير متصل</span>}
           {view.kind === "waiting" && !soundOn && (
             <button
-              className="rounded-lg bg-white/10 px-3 py-2 text-sm"
+              className="min-h-11 rounded-lg bg-white/10 px-4 py-2 text-sm"
               onClick={() => {
                 unlockSound();
                 setSoundOn(true);
@@ -90,7 +90,7 @@ export function ScreenLive({ token, initial }: { token: string; initial: PublicS
                   {view.counter.number}
                 </span>
               </p>
-              <p className="text-zinc-400">نرسل لك تنبيهاً على جوالك لما يجهز.</p>
+              <p className="text-zinc-400">اضغط «نبّهني لما يجهز طلبي» في صفحة طلبك ليوصلك تنبيه على جوالك.</p>
             </>
           ) : (
             <p className="text-4xl font-bold">أهلاً بك في {view.establishmentName}</p>
@@ -109,7 +109,7 @@ export function ScreenLive({ token, initial }: { token: string; initial: PublicS
               </span>
               {t.customerName && <span className="text-lg">{t.customerName}</span>}
               {t.note && <span className="text-zinc-300">{t.note}</span>}
-              <span className="mt-auto rounded-lg bg-emerald-600 px-4 py-2 font-bold">جاهز ✓</span>
+              <span className="mt-auto rounded-lg bg-emerald-700 px-4 py-2 font-bold">جاهز ✓</span>
             </button>
           ))}
           {waiting.length === 0 && <p className="text-2xl text-zinc-400">لا طلبات قيد التحضير</p>}

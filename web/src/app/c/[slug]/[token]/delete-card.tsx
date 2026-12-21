@@ -12,7 +12,7 @@ export function DeleteCard({ slug, token }: { slug: string; token: string }) {
         <p className="text-sm">تُحذف البطاقة وأختامها نهائياً. متأكد؟</p>
         <div className="flex gap-2">
           <button
-            className="btn-danger"
+            className="btn-danger min-h-11"
             onClick={async () => {
               const response = await fetch(`/api/c/${slug}/${token}/delete`, { method: "POST" });
               if (response.ok) {
@@ -34,7 +34,7 @@ export function DeleteCard({ slug, token }: { slug: string; token: string }) {
   }
   return (
     <div className="flex flex-col items-center gap-1">
-      <button className="btn-link text-red-700" onClick={() => setState("confirm")}>
+      <button className="btn-link min-h-11 text-red-700" onClick={() => setState("confirm")}>
         حذف بطاقتي وبياناتها
       </button>
       {state === "error" && (
