@@ -9,8 +9,11 @@ import { cardCodeSchema, findCardByCode, programSchema, redeemReward, saveProgra
 
 export async function saveProgramAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  // «٦» typed on an Arabic keyboard is 6; anything that is not a whole number gets an Arabic message.
+  const stamps = integerField(formData.get("stampsRequired"));
+  if (typeof stamps !== "string" || !/^\d{1,2}$/.test(stamps)) return { message: "عدد الأختام من 2 إلى 30" };
   const input = programSchema.safeParse({
-    stampsRequired: formData.get("stampsRequired"),
+    stampsRequired: stamps,
     reward: formData.get("reward"),
     active: formData.get("active") === "on",
   });

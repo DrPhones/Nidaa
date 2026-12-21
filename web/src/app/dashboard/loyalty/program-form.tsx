@@ -13,9 +13,9 @@ export function ProgramForm({ program }: { program: Program | null }) {
         <span className="text-sm font-medium">عدد الأختام</span>
         <input
           name="stampsRequired"
-          type="number"
-          min={2}
-          max={30}
+          inputMode="numeric"
+          dir="ltr"
+          maxLength={2}
           required
           defaultValue={program?.stampsRequired ?? 6}
           className="input w-24"
