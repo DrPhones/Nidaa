@@ -13,7 +13,7 @@ import { NewWebhookForm } from "./new-webhook-form";
 
 export const metadata: Metadata = { title: "مفاتيح الربط" };
 
-const dateFormat = new Intl.DateTimeFormat("ar-SA", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh" });
+const dateFormat = new Intl.DateTimeFormat("ar-SA-u-nu-latn", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh" });
 
 async function ApiKeys() {
   const auth = await requireOwner();
