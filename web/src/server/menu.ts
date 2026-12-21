@@ -61,10 +61,14 @@ export const itemInputSchema = z.object({
   descriptionAr: optionalText(500),
   descriptionEn: optionalText(500),
   price: priceSchema,
+  // A whole number typed in a form (already in Latin digits), or empty.
   calories: z
-    .union([z.literal(""), z.coerce.number().int().min(0).max(10000)])
+    .string()
+    .trim()
+    .regex(/^\d{0,5}$/, "السعرات رقم صحيح، مثل 350")
     .optional()
-    .transform((v) => (v === "" || v === undefined ? null : v)),
+    .transform((v) => (v ? Number(v) : null))
+    .refine((v) => v === null || v <= 10000, "السعرات حتى 10000"),
   allergens: z.array(z.enum(ALLERGENS)).max(ALLERGENS.length).default([]),
 });
 export type ItemInput = z.infer<typeof itemInputSchema>;

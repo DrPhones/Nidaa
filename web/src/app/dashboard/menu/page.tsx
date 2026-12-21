@@ -64,7 +64,6 @@ function ItemFields({ sections, item, sectionId }: { sections: MenuSection[]; it
           required
           inputMode="decimal"
           dir="ltr"
-          pattern="\d{1,8}(\.\d{1,2})?"
           defaultValue={item?.price}
           className="input"
           placeholder="25.50"
@@ -76,7 +75,6 @@ function ItemFields({ sections, item, sectionId }: { sections: MenuSection[]; it
           name="calories"
           inputMode="numeric"
           dir="ltr"
-          pattern="\d{0,5}"
           defaultValue={item?.calories ?? ""}
           className="input"
         />

@@ -6,6 +6,7 @@ import type { ActionState } from "@/components/action-form";
 import { requireOwner } from "@/server/dal";
 import { ClaudeMenuExtractor } from "@/server/claude-menu-extractor";
 import { getPool } from "@/server/db/pool";
+import { decimalField, integerField } from "@/lib/digits";
 import {
   MAX_IMAGE_BYTES,
   MAX_IMAGES,
@@ -47,8 +48,9 @@ function readItem(formData: FormData) {
     nameEn: formData.get("nameEn"),
     descriptionAr: formData.get("descriptionAr"),
     descriptionEn: formData.get("descriptionEn"),
-    price: formData.get("price"),
-    calories: formData.get("calories") ?? "",
+    // Typed on an Arabic keyboard: «١٨» or «٢٥٫٥٠» become 18 and 25.50 before validation.
+    price: decimalField(formData.get("price")),
+    calories: integerField(formData.get("calories")) ?? "",
     allergens: formData.getAll("allergens"),
   });
 }
@@ -124,7 +126,7 @@ export async function addOptionAction(_: ActionState, formData: FormData): Promi
     kind: formData.get("kind"),
     nameAr: formData.get("nameAr"),
     nameEn: formData.get("nameEn") ?? "",
-    price: formData.get("price"),
+    price: decimalField(formData.get("price")),
   });
   if (!input.success) return { message: firstError(input.error) };
   const result = await addOption(getPool(), auth.active.establishmentId, input.data);

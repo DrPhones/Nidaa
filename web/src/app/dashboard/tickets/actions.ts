@@ -5,11 +5,20 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { requireActive, type ActiveAuth } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
+import { integerField } from "@/lib/digits";
 import { listBranches } from "@/server/establishments";
 import { appUrl } from "@/server/http";
 import { cancelTicket, createTicket, markHandedOver, markReady, ticketInputSchema } from "@/server/tickets";
 
-export type CreateTicketState = { ok?: boolean; message?: string; link?: string; qrDataUrl?: string; number?: string };
+export type CreateTicketState = {
+  ok?: boolean;
+  message?: string;
+  link?: string;
+  qrDataUrl?: string;
+  number?: string;
+  /** What was typed, given back when the ticket is refused so the cashier fixes it instead of retyping. */
+  typed?: { number: string; customerName: string; note: string };
+};
 export type TicketActionState = { ok?: boolean; message?: string };
 
 /**
@@ -27,18 +36,25 @@ async function branchScope(auth: ActiveAuth, requested: string): Promise<{ ok: t
 
 export async function createTicketAction(_: CreateTicketState, formData: FormData): Promise<CreateTicketState> {
   const auth = await requireActive();
+  const text = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  const typed = { number: text("number"), customerName: text("customerName"), note: text("note") };
   const input = ticketInputSchema.safeParse({
     branchId: formData.get("branchId"),
-    number: formData.get("number"),
+    // «١٢٤» typed on an Arabic keyboard is order 124.
+    number: integerField(formData.get("number")),
     customerName: formData.get("customerName"),
     note: formData.get("note"),
   });
-  if (!input.success) return { message: input.error.issues[0]?.message ?? "بيانات غير صحيحة" };
-  if (!(await branchScope(auth, input.data.branchId)).ok) return { message: "لا تملك صلاحية على هذا الفرع" };
+  if (!input.success) return { message: input.error.issues[0]?.message ?? "بيانات غير صحيحة", typed };
+  if (!(await branchScope(auth, input.data.branchId)).ok) return { message: "لا تملك صلاحية على هذا الفرع", typed };
 
   const result = await createTicket(getPool(), auth.active.establishmentId, input.data, "dashboard");
   if (!result.ok) {
-    return { message: result.reason === "number_taken" ? "هذا الرقم مستخدم اليوم في هذا الفرع" : "الفرع غير موجود" };
+    const message = result.reason === "number_taken" ? "هذا الرقم مستخدم اليوم في هذا الفرع" : "الفرع غير موجود";
+    return { message, typed };
   }
   const link = `${appUrl()}/t/${result.ticket.publicToken}`;
   const qrDataUrl = await QRCode.toDataURL(link, { margin: 1, width: 320, errorCorrectionLevel: "M" });
