@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { emailSchema } from "./auth/login-codes";
 import { isPgError, withDbContext } from "./db/tenant";
@@ -98,7 +98,25 @@ export type BranchInput = z.infer<typeof branchInputSchema>;
 
 export type BranchDetails = { id: string; name: string; timezone: string; dayStartsAt: string };
 
-export type SaveBranchResult = { ok: true; id: string } | { ok: false; reason: "bad_timezone" | "too_many" | "not_found" };
+export type SaveBranchResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: "bad_timezone" | "too_many" | "not_found" | "duplicate_name" };
+
+/** Branch names compare without case and extra spaces: «فرع العليا» and « فرع  العليا » are the same branch. */
+const SAME_NAME = `lower(regexp_replace(btrim(name), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim($1::text), '\\s+', ' ', 'g'))`;
+
+/** Takes the establishment's branch lock: adds and renames run one at a time, so two can't create the same name. */
+async function lockBranches(client: PoolClient, establishmentId: string) {
+  await client.query("select pg_advisory_xact_lock(hashtextextended('branches:' || $1, 0))", [establishmentId]);
+}
+
+async function nameTaken(client: PoolClient, name: string, exceptId: string | null): Promise<boolean> {
+  const { rows } = await client.query(
+    `select 1 from branches where ${SAME_NAME} and ($2::uuid is null or id <> $2::uuid) limit 1`,
+    [name, exceptId],
+  );
+  return rows.length > 0;
+}
 
 async function validTimezone(pool: Pool, timezone: string): Promise<boolean> {
   const { rows } = await pool.query("select 1 from pg_timezone_names where name = $1", [timezone]);
@@ -117,9 +135,10 @@ export async function listBranchDetails(pool: Pool, establishmentId: string): Pr
 export async function addBranch(pool: Pool, establishmentId: string, input: BranchInput): Promise<SaveBranchResult> {
   if (!(await validTimezone(pool, input.timezone))) return { ok: false, reason: "bad_timezone" };
   return withDbContext(pool, { establishmentId }, async (client): Promise<SaveBranchResult> => {
-    await client.query("select pg_advisory_xact_lock(hashtextextended('branches:' || $1, 0))", [establishmentId]);
+    await lockBranches(client, establishmentId);
     const { rows: count } = await client.query<{ n: number }>("select count(*)::int as n from branches");
     if (count[0].n >= MAX_BRANCHES) return { ok: false, reason: "too_many" };
+    if (await nameTaken(client, input.name, null)) return { ok: false, reason: "duplicate_name" };
     const { rows } = await client.query<{ id: string }>(
       `insert into branches (establishment_id, name, timezone, business_day_starts_at) values ($1, $2, $3, $4::time)
        returning id`,
@@ -141,6 +160,8 @@ export async function updateBranch(
 ): Promise<SaveBranchResult> {
   if (!(await validTimezone(pool, input.timezone))) return { ok: false, reason: "bad_timezone" };
   return withDbContext(pool, { establishmentId }, async (client): Promise<SaveBranchResult> => {
+    await lockBranches(client, establishmentId);
+    if (await nameTaken(client, input.name, branchId)) return { ok: false, reason: "duplicate_name" };
     const res = await client.query(
       "update branches set name = $2, timezone = $3, business_day_starts_at = $4::time where id = $1",
       [branchId, input.name, input.timezone, input.dayStartsAt],

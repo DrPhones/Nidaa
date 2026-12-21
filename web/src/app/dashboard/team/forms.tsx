@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
-import type { ActionState } from "@/components/action-form";
-import { addStaffAction, saveBranchAction } from "./actions";
+import { ActionForm } from "@/components/action-form";
+import { CopyButton } from "@/components/copy-button";
+import { addStaffAction, saveBranchAction, type AddStaffState } from "./actions";
 
 const TIMEZONES = [
   ["Asia/Riyadh", "السعودية"],
@@ -15,19 +15,31 @@ const TIMEZONES = [
   ["Asia/Amman", "الأردن"],
 ] as const;
 
-function Message({ state }: { state: ActionState }) {
-  if (!state.message) return null;
+/** After adding someone: where they sign in, ready to send them. */
+function LoginNote({ state }: { state: AddStaffState }) {
+  if (!state.ok || !state.loginUrl || !state.email) return null;
+  const note = `ادخل على ${state.loginUrl} ببريدك ${state.email}، ويصلك رمز الدخول عليه.`;
   return (
-    <p role="status" className={`w-full text-sm ${state.ok ? "text-emerald-700" : "text-red-700"}`}>
-      {state.message}
-    </p>
+    <div className="flex w-full flex-col gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-zinc-800">
+      <p>
+        أرسل له: يفتح{" "}
+        <a href={state.loginUrl} target="_blank" dir="ltr" className="text-brand underline underline-offset-4">
+          {state.loginUrl}
+        </a>{" "}
+        ويكتب بريده <span dir="ltr">{state.email}</span>، فيصله رمز الدخول على هذا البريد.
+      </p>
+      <CopyButton text={note} label="نسخ الرسالة" />
+    </div>
   );
 }
 
 export function AddStaffForm({ branches }: { branches: { id: string; name: string }[] }) {
-  const [state, action, pending] = useActionState(addStaffAction, {} as ActionState);
   return (
-    <form action={action} className="flex flex-wrap items-end gap-2 rounded-xl border border-zinc-200 bg-white p-4">
+    <ActionForm
+      action={addStaffAction}
+      className="flex flex-wrap items-end gap-2 rounded-xl border border-zinc-200 bg-white p-4"
+      result={(state) => <LoginNote state={state} />}
+    >
       <label className="flex min-w-56 flex-1 flex-col gap-1">
         <span className="text-sm font-medium">البريد الإلكتروني</span>
         <input name="email" type="email" required dir="ltr" className="input" autoComplete="off" />
@@ -49,11 +61,8 @@ export function AddStaffForm({ branches }: { branches: { id: string; name: strin
           ))}
         </select>
       </label>
-      <button disabled={pending} className="btn-primary">
-        إضافة
-      </button>
-      <Message state={state} />
-    </form>
+      <button className="btn-primary">إضافة</button>
+    </ActionForm>
   );
 }
 
@@ -62,10 +71,9 @@ export function BranchForm({
 }: {
   branch?: { id: string; name: string; timezone: string; dayStartsAt: string };
 }) {
-  const [state, action, pending] = useActionState(saveBranchAction, {} as ActionState);
   const known = TIMEZONES.some(([tz]) => tz === branch?.timezone);
   return (
-    <form action={action} className="flex flex-wrap items-end gap-2">
+    <ActionForm action={saveBranchAction} className="flex flex-wrap items-end gap-2">
       {branch && <input type="hidden" name="branchId" value={branch.id} />}
       <label className="flex min-w-44 flex-1 flex-col gap-1">
         <span className="text-sm font-medium">اسم الفرع</span>
@@ -86,10 +94,7 @@ export function BranchForm({
         <span className="text-sm font-medium">يبدأ يوم العمل</span>
         <input name="dayStartsAt" type="time" required defaultValue={branch?.dayStartsAt ?? "04:00"} className="input w-32" dir="ltr" />
       </label>
-      <button disabled={pending} className={branch ? "btn-secondary" : "btn-primary"}>
-        {branch ? "حفظ" : "إضافة فرع"}
-      </button>
-      <Message state={state} />
-    </form>
+      <button className={branch ? "btn-secondary" : "btn-primary"}>{branch ? "حفظ" : "إضافة فرع"}</button>
+    </ActionForm>
   );
 }

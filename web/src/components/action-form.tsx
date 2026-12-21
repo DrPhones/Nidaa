@@ -104,7 +104,7 @@ export function ActionForm<S extends ActionState>({
         </div>
       )}
       {state.message && (
-        <p role="alert" className={`text-sm ${state.ok ? "text-emerald-700" : "text-red-700"}`}>
+        <p role="alert" className={`w-full text-sm ${state.ok ? "text-emerald-700" : "text-red-700"}`}>
           {state.message}
         </p>
       )}
