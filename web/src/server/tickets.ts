@@ -316,6 +316,8 @@ export type CustomerTicket = {
   establishmentName: string;
   establishmentSlug: string;
   branchName: string;
+  /** The branch's Google Maps link, when its owner added one. */
+  branchMapsUrl: string | null;
   /** Collected recently and not rated yet: the page asks for a rating. */
   canRate: boolean;
   rated: boolean;
@@ -358,6 +360,7 @@ export function getCustomerTicket(pool: Pool, token: string): Promise<CustomerTi
       e_name: string;
       e_slug: string;
       b_name: string;
+      b_maps_url: string | null;
       rated: boolean;
       in_window: boolean;
       google_review_url: string | null;
@@ -365,7 +368,7 @@ export function getCustomerTicket(pool: Pool, token: string): Promise<CustomerTi
       reward: string | null;
       coming: boolean;
     }>(
-      `select t.number, t.status, e.name as e_name, e.slug as e_slug, b.name as b_name,
+      `select t.number, t.status, e.name as e_name, e.slug as e_slug, b.name as b_name, b.maps_url as b_maps_url,
               exists (select 1 from ratings r where r.ticket_id = t.id) as rated,
               coalesce(t.handed_over_at > now() - make_interval(days => $2), false) as in_window,
               e.google_review_url, lp.stamps_required, lp.reward, t.coming_at is not null as coming
@@ -381,6 +384,7 @@ export function getCustomerTicket(pool: Pool, token: string): Promise<CustomerTi
       establishmentName: r.e_name,
       establishmentSlug: r.e_slug,
       branchName: r.b_name,
+      branchMapsUrl: r.b_maps_url,
       canRate: r.status === "handed_over" && r.in_window && !r.rated,
       rated: r.rated,
       googleReviewUrl: r.rated ? r.google_review_url : null,

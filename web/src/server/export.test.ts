@@ -46,8 +46,28 @@ describe("establishment export", () => {
     if (!key.ok) throw new Error("setup");
     await createTicket(app, b.id, ticketInputSchema.parse({ branchId: b.branchId, number: "9", customerName: "سر متجر ب" }), "dashboard");
 
+    await withTenant(app, a.id, (c) =>
+      c.query(
+        `update branches set maps_url = 'https://maps.app.goo.gl/AbCdEfGhIjKlMnOp9', latitude = 24.7112233, longitude = 46.6744556,
+                street = 'شارع العليا', city = 'الرياض' where id = $1`,
+        [a.branchId],
+      ),
+    );
+
     const data = await exportEstablishment(app, a.id);
     expect(data.establishment).toMatchObject({ id: a.id, name: "متجر أ", has_logo: false });
+    expect(data.branches).toEqual([
+      expect.objectContaining({
+        id: a.branchId,
+        name: "رئيسي",
+        maps_url: "https://maps.app.goo.gl/AbCdEfGhIjKlMnOp9",
+        latitude: "24.711223",
+        longitude: "46.674456",
+        street: "شارع العليا",
+        district: null,
+        city: "الرياض",
+      }),
+    ]);
     expect(data.menu_items).toEqual([expect.objectContaining({ name_ar: "لاتيه", price: "14.50" })]);
     expect(data.tickets).toEqual([expect.objectContaining({ number: "7", customer_name: "سارة" })]);
     expect(data.loyalty_cards).toEqual([expect.objectContaining({ code: card.card.code })]);

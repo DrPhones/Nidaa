@@ -232,6 +232,7 @@ describe("customer page", () => {
       establishmentName: "مطعم",
       establishmentSlug: expect.any(String),
       branchName: "النهضة",
+      branchMapsUrl: null,
       canRate: false,
       rated: false,
       googleReviewUrl: null,
