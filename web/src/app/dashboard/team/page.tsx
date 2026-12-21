@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ActionForm } from "@/components/action-form";
+import { branchAddress, listBranchLocations } from "@/server/branch-location";
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { listBranchDetails, listStaff } from "@/server/staff";
 import { removeStaffAction } from "./actions";
-import { AddStaffForm, BranchForm } from "./forms";
+import { AddStaffForm, BranchForm, BranchLocationForm } from "./forms";
 
 export const metadata: Metadata = { title: "الفريق والفروع" };
 
@@ -14,11 +15,13 @@ const ROLE = { owner: "مالك", branch_manager: "مدير فرع", cashier: "�
 
 async function Team() {
   const auth = await requireOwner();
-  const [branches, members] = await Promise.all([
+  const [branches, members, locations] = await Promise.all([
     listBranchDetails(getPool(), auth.active.establishmentId),
     listStaff(getPool(), auth.active.establishmentId),
+    listBranchLocations(getPool(), auth.active.establishmentId),
   ]);
   const branchName = new Map(branches.map((b) => [b.id, b.name]));
+  const location = new Map(locations.map((l) => [l.id, l]));
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
@@ -59,13 +62,41 @@ async function Team() {
         <h2 className="text-xl font-bold">الفروع</h2>
         <p className="text-sm text-zinc-600">
           يوم العمل يبدأ من الساعة التي تحددها (للمطاعم التي تعمل بعد منتصف الليل). التغيير يطبّق على الطلبات الجديدة.
+          أضف رابط كل فرع في خرائط قوقل ليظهر عنوانه وموقعه لعملائك.
         </p>
         <ul className="flex flex-col gap-3">
-          {branches.map((b) => (
-            <li key={b.id} className="rounded-xl border border-zinc-200 bg-white p-4">
-              <BranchForm branch={b} />
-            </li>
-          ))}
+          {branches.map((b) => {
+            const saved = location.get(b.id);
+            const address = saved && branchAddress(saved);
+            return (
+              <li key={b.id} className="rounded-xl border border-zinc-200 bg-white p-4">
+                <BranchForm branch={b} />
+                {saved && (
+                  <div className="mt-4 flex flex-col gap-2 border-t border-zinc-200 pt-4">
+                    <h3 className="font-semibold">موقع الفرع</h3>
+                    {address || saved.mapsUrl ? (
+                      <p className="flex flex-wrap items-center gap-x-3 text-sm text-zinc-700">
+                        <span>{address ?? "لم يُكتب العنوان بعد."}</span>
+                        {saved.mapsUrl && (
+                          <a
+                            href={saved.mapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn-link inline-flex min-h-11 items-center"
+                          >
+                            افتح في الخرائط
+                          </a>
+                        )}
+                      </p>
+                    ) : (
+                      <p className="text-sm text-zinc-600">لم يُضف موقع هذا الفرع بعد.</p>
+                    )}
+                    <BranchLocationForm branch={saved} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
         <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-4">
           <BranchForm />

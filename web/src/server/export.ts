@@ -39,7 +39,12 @@ export function exportEstablishment(pool: Pool, establishmentId: string): Promis
                 exists (select 1 from establishment_logos l where l.establishment_id = e.id) as has_logo
          from establishments e`,
       ),
-      branches: await rows("branches", "select id, name, timezone, business_day_starts_at, created_at from branches order by created_at"),
+      branches: await rows(
+        "branches",
+        `select id, name, timezone, business_day_starts_at, created_at,
+                maps_url, latitude::text as latitude, longitude::text as longitude, street, district, city
+         from branches order by created_at`,
+      ),
       staff: await staff(client),
       menu_sections: await rows("menu_sections", "select id, name_ar, name_en, position, created_at from menu_sections order by position, created_at"),
       menu_items: await rows(

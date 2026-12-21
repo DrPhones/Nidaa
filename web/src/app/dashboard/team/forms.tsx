@@ -1,8 +1,16 @@
 "use client";
 
+import { useState, useTransition } from "react";
 import { ActionForm } from "@/components/action-form";
 import { CopyButton } from "@/components/copy-button";
-import { addStaffAction, saveBranchAction, type AddStaffState } from "./actions";
+import {
+  addStaffAction,
+  lookupBranchLocationAction,
+  saveBranchAction,
+  saveBranchLocationAction,
+  type AddStaffState,
+  type LookupLocationState,
+} from "./actions";
 
 const TIMEZONES = [
   ["Asia/Riyadh", "السعودية"],
@@ -95,6 +103,115 @@ export function BranchForm({
         <input name="dayStartsAt" type="time" required defaultValue={branch?.dayStartsAt ?? "04:00"} className="input w-32" dir="ltr" />
       </label>
       <button className={branch ? "btn-secondary" : "btn-primary"}>{branch ? "حفظ" : "إضافة فرع"}</button>
+    </ActionForm>
+  );
+}
+
+export type BranchLocationValues = {
+  id: string;
+  mapsUrl: string | null;
+  latitude: string | null;
+  longitude: string | null;
+  street: string | null;
+  district: string | null;
+  city: string | null;
+};
+
+/**
+ * The branch's Google Maps link and address. «اجلب العنوان من الرابط» asks the
+ * server to read the address from the link and fills the fields, which stay
+ * editable because map data can be wrong; nothing is saved until «حفظ».
+ */
+export function BranchLocationForm({ branch }: { branch: BranchLocationValues }) {
+  const [mapsUrl, setMapsUrl] = useState(branch.mapsUrl ?? "");
+  const [street, setStreet] = useState(branch.street ?? "");
+  const [district, setDistrict] = useState(branch.district ?? "");
+  const [city, setCity] = useState(branch.city ?? "");
+  // The coordinates belong to one link: a changed link is saved without them.
+  const [point, setPoint] = useState({ url: branch.mapsUrl ?? "", latitude: branch.latitude ?? "", longitude: branch.longitude ?? "" });
+  const [found, setFound] = useState<LookupLocationState | null>(null);
+  const [looking, startLookup] = useTransition();
+  const link = mapsUrl.trim();
+  const samePoint = point.url === link;
+
+  function lookup() {
+    setFound(null);
+    startLookup(async () => {
+      let result: LookupLocationState;
+      try {
+        result = await lookupBranchLocationAction(link);
+      } catch {
+        result = { ok: false, message: "تعذّر جلب العنوان الآن. حاول مرة أخرى، أو اكتب العنوان بنفسك." };
+      }
+      const s = result.suggestion;
+      if (s) {
+        setPoint({ url: link, latitude: s.latitude ?? "", longitude: s.longitude ?? "" });
+        // A found address replaces all three parts together; when none was found, what was typed stays.
+        if (s.street || s.district || s.city) {
+          setStreet(s.street ?? "");
+          setDistrict(s.district ?? "");
+          setCity(s.city ?? "");
+        }
+      }
+      setFound(result);
+    });
+  }
+
+  return (
+    <ActionForm action={saveBranchLocationAction} className="flex flex-col gap-3" onSuccess={() => setFound(null)}>
+      <input type="hidden" name="branchId" value={branch.id} />
+      <input type="hidden" name="latitude" value={samePoint ? point.latitude : ""} />
+      <input type="hidden" name="longitude" value={samePoint ? point.longitude : ""} />
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-56 flex-1 flex-col gap-1">
+          <span className="text-sm font-medium">رابط الفرع في خرائط قوقل</span>
+          <input
+            name="mapsUrl"
+            type="url"
+            inputMode="url"
+            dir="ltr"
+            maxLength={2048}
+            autoComplete="off"
+            placeholder="https://maps.app.goo.gl/..."
+            value={mapsUrl}
+            onChange={(e) => {
+              setMapsUrl(e.target.value);
+              // What was read belongs to the previous link.
+              setFound(null);
+            }}
+            className="input"
+          />
+        </label>
+        <button type="button" className="btn-secondary min-h-11" disabled={looking || !link} onClick={lookup}>
+          {looking ? "جارٍ جلب العنوان…" : "اجلب العنوان من الرابط"}
+        </button>
+      </div>
+      <p className="text-sm text-zinc-600">
+        في خرائط قوقل افتح صفحة الفرع واضغط «مشاركة» ثم «نسخ الرابط»، والصقه هنا.
+      </p>
+      <div role="status" className="flex flex-col gap-1 empty:hidden">
+        {found?.suggestion?.placeName && (
+          <p className="text-sm text-zinc-700">
+            المكان في الخرائط: <bdi className="font-medium">{found.suggestion.placeName}</bdi>
+          </p>
+        )}
+        {found && <p className={`text-sm ${found.ok ? "text-emerald-700" : "text-red-700"}`}>{found.message}</p>}
+      </div>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">الشارع</span>
+          <input name="street" maxLength={120} value={street} onChange={(e) => setStreet(e.target.value)} className="input" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">الحي</span>
+          <input name="district" maxLength={120} value={district} onChange={(e) => setDistrict(e.target.value)} className="input" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium">المدينة</span>
+          <input name="city" maxLength={120} value={city} onChange={(e) => setCity(e.target.value)} className="input" />
+        </label>
+      </div>
+      <button className="btn-secondary min-h-11 self-start">حفظ</button>
     </ActionForm>
   );
 }

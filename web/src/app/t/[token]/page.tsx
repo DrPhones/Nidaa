@@ -22,6 +22,16 @@ async function Ticket({ params }: { params: Promise<{ token: string }> }) {
         <ShopLogo slug={ticket.establishmentSlug} version={branding?.logoVersion ?? null} />
         <span className="font-bold">{ticket.establishmentName}</span>
         <span className="text-sm text-zinc-500">{ticket.branchName}</span>
+        {ticket.branchMapsUrl?.startsWith("https://") && (
+          <a
+            href={ticket.branchMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-link inline-flex min-h-11 items-center"
+          >
+            موقع الفرع على الخريطة
+          </a>
+        )}
       </header>
       <TicketLive
         token={token}

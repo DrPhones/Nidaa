@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { ActionState } from "@/components/action-form";
+import { BAD_MAPS_LINK_MESSAGE, lookupBranchLocation, setBranchLocation, type LocationSuggestion } from "@/server/branch-location";
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { appUrl } from "@/server/http";
@@ -70,4 +71,56 @@ export async function saveBranchAction(_: ActionState, formData: FormData): Prom
     duplicate_name: "يوجد فرع بهذا الاسم. اختر اسماً مختلفاً.",
   } as const;
   return { message: messages[result.reason] };
+}
+
+export type LookupLocationState = { ok: boolean; message: string; suggestion?: LocationSuggestion };
+
+const COPY_LONG_LINK = "افتح الرابط في المتصفح وانسخ الرابط الطويل من شريط العنوان، أو اكتب العنوان بنفسك.";
+
+/**
+ * Reads the branch's address from its Google Maps link, for the owner to
+ * review. Runs on the server (the browser may only talk to this site) and
+ * saves nothing: the owner presses «حفظ» after checking the fields.
+ */
+export async function lookupBranchLocationAction(url: string): Promise<LookupLocationState> {
+  await requireOwner();
+  if (typeof url !== "string") return { ok: false, message: BAD_MAPS_LINK_MESSAGE };
+  const result = await lookupBranchLocation(url);
+  if (!result.ok) {
+    const messages = {
+      bad_link: BAD_MAPS_LINK_MESSAGE,
+      unreachable: "تعذّر فتح الرابط الآن. حاول بعد قليل، أو اكتب العنوان بنفسك.",
+      unresolved: `تعذّر قراءة هذا الرابط المختصر. ${COPY_LONG_LINK}`,
+      outside_allowlist: `هذا الرابط لا يوصل إلى خرائط قوقل. ${COPY_LONG_LINK}`,
+      too_many_redirects: `تعذّر قراءة هذا الرابط المختصر. ${COPY_LONG_LINK}`,
+    } as const;
+    return { ok: false, message: messages[result.reason] };
+  }
+  const s = result.suggestion;
+  if (s.latitude === null) {
+    return { ok: false, message: `الرابط صحيح لكنه لا يحمل موقعاً نقرأ منه العنوان. ${COPY_LONG_LINK}`, suggestion: s };
+  }
+  if (!s.street && !s.district && !s.city) {
+    return { ok: false, message: "قرأنا موقع الفرع من الرابط لكن لم نجد عنوانه. اكتب العنوان بنفسك ثم اضغط «حفظ».", suggestion: s };
+  }
+  return { ok: true, message: "جُلب العنوان. راجعه وصحّحه إن لزم، ثم اضغط «حفظ».", suggestion: s };
+}
+
+export async function saveBranchLocationAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const text = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  const result = await setBranchLocation(getPool(), auth.active.establishmentId, text("branchId"), {
+    mapsUrl: text("mapsUrl"),
+    latitude: text("latitude"),
+    longitude: text("longitude"),
+    street: text("street"),
+    district: text("district"),
+    city: text("city"),
+  });
+  refresh();
+  if (result.ok) return { ok: true, message: "حُفظ موقع الفرع" };
+  return { message: result.reason === "invalid" ? result.message : "الفرع غير موجود" };
 }
