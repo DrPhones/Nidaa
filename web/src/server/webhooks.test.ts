@@ -237,6 +237,16 @@ describe("webhook endpoints and events", () => {
     expect(await deliveries(other)).toHaveLength(0);
   });
 
+  it("an order handed over straight from waiting sends only ticket.handed_over", async () => {
+    const shop = await newShop();
+    await endpoint(shop);
+    const t = await ticket(shop, "12");
+    await markHandedOver(app, shop.establishmentId, t.id);
+    const rows = await deliveries(shop);
+    expect(rows.map((r) => r.event_type)).toEqual(["ticket.handed_over"]);
+    expect(rows[0].payload.ticket).toMatchObject({ id: t.id, status: "handed_over", ready_at: null });
+  });
+
   it("sends test tickets' events to test endpoints only", async () => {
     const shop = await newShop();
     await endpoint(shop);

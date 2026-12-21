@@ -144,6 +144,8 @@ export const openApiDocument = {
       post: {
         operationId: "markHandedOver",
         summary: "The customer collected the order",
+        description:
+          "Allowed from waiting, ready or seen. From waiting (the customer was already at the counter) no ready ring is sent and ready_at stays null. Calling it again changes nothing.",
         parameters: [ticketIdParam],
         responses: {
           "200": transitionResponse,

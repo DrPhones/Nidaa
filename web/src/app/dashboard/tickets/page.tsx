@@ -26,15 +26,17 @@ function Transition({
   label,
   primary,
   confirm,
+  confirmLabel,
 }: {
   ticket: Ticket;
   to: string;
   label: string;
   primary?: boolean;
   confirm?: string;
+  confirmLabel?: string;
 }) {
   return (
-    <ActionForm action={ticketTransitionAction} className="flex flex-col gap-1" confirm={confirm} confirmLabel="نعم، ألغِ الطلب">
+    <ActionForm action={ticketTransitionAction} className="flex flex-col gap-1" confirm={confirm} confirmLabel={confirmLabel}>
       <input type="hidden" name="ticketId" value={ticket.id} />
       <input type="hidden" name="branchId" value={ticket.branchId} />
       <input type="hidden" name="to" value={to} />
@@ -97,8 +99,23 @@ async function Tickets({ searchParams }: { searchParams: Promise<{ branch?: stri
             <div className="flex flex-wrap gap-2">
               {t.status === "waiting" && <Transition ticket={t} to="ready" label="جاهز" primary />}
               {(t.status === "ready" || t.status === "seen") && <Transition ticket={t} to="handed_over" label="تم التسليم" primary />}
+              {t.status === "waiting" && (
+                <Transition
+                  ticket={t}
+                  to="handed_over"
+                  label="تم التسليم"
+                  confirm={`تسليم طلب ${t.number} الآن؟ لن يصل للعميل تنبيه «جاهز».`}
+                  confirmLabel="نعم، تم التسليم"
+                />
+              )}
               {(t.status === "waiting" || t.status === "ready" || t.status === "seen") && (
-                <Transition ticket={t} to="cancelled" label="إلغاء" confirm={`إلغاء طلب ${t.number}؟`} />
+                <Transition
+                  ticket={t}
+                  to="cancelled"
+                  label="إلغاء"
+                  confirm={`إلغاء طلب ${t.number}؟`}
+                  confirmLabel="نعم، ألغِ الطلب"
+                />
               )}
               {t.status !== "handed_over" && t.status !== "cancelled" && (
                 <a href={`/t/${t.publicToken}`} target="_blank" className="btn-link inline-flex min-h-11 items-center">

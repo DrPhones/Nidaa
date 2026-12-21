@@ -175,13 +175,27 @@ describe("tickets", () => {
   it("also enforces the order in the database itself", async () => {
     const shop = await newShop();
     const t = await ticket(shop, "10");
+    // "seen" only follows "ready": the customer can only see a ring that was sent.
     const code = await withTenant(app, shop.establishmentId, (c) =>
-      c.query("update tickets set status = 'handed_over' where id = $1", [t.id]).then(
+      c.query("update tickets set status = 'seen' where id = $1", [t.id]).then(
         () => undefined,
         (e: { code: string }) => e.code,
       ),
     );
     expect(code).toBe("23514");
+  });
+
+  it("hands an order over straight from waiting: no ring, no ready event, and it stays final", async () => {
+    const shop = await newShop();
+    const t = await ticket(shop, "12");
+    const handed = await markHandedOver(app, shop.establishmentId, t.id);
+    expect(handed).toMatchObject({ ok: true, changed: true, ticket: { status: "handed_over", readyAt: null } });
+    if (!handed.ok) throw new Error("expected a handover");
+    expect(handed.ticket.handedOverAt).not.toBeNull();
+    expect(await jobsFor(shop.establishmentId, t.id)).toHaveLength(0);
+    // A late "ready" from the POS changes nothing; the order cannot be cancelled after collection.
+    expect(await markReady(app, shop.establishmentId, t.id)).toMatchObject({ ok: true, changed: false });
+    expect(await cancelTicket(app, shop.establishmentId, t.id)).toEqual({ ok: false, reason: "invalid_state" });
   });
 
   it("keeps a staff member's branch limit when a branch is given", async () => {
