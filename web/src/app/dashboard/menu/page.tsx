@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ActionForm } from "@/components/action-form";
+import { ITEMS, arabicCount } from "@/lib/arabic-count";
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { ALLERGEN_LABELS, ALLERGENS, getMenu, type MenuItem, type MenuSection } from "@/server/menu";
@@ -12,6 +13,7 @@ import {
   createSectionAction,
   deleteItemAction,
   deleteSectionAction,
+  publishAllAction,
   togglePublishedAction,
   toggleSoldOutAction,
   updateItemAction,
@@ -192,6 +194,33 @@ function ItemRow({ item, sections }: { item: MenuItem; sections: MenuSection[] }
   );
 }
 
+/** Unpublished items are easy to miss: say how many there are and publish them in one press. */
+function DraftsBanner({ sections }: { sections: MenuSection[] }) {
+  const drafts = sections.flatMap((s) => s.items).filter((i) => i.status === "draft");
+  if (drafts.length === 0) return null;
+  const needReview = drafts.filter((i) => i.priceNeedsReview).length;
+  const ready = drafts.length - needReview;
+  return (
+    <section aria-labelledby="drafts-title" className="flex flex-col gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4">
+      <h2 id="drafts-title" className="font-semibold text-zinc-900">
+        في المسودات: {arabicCount(drafts.length, ITEMS)}
+      </h2>
+      <p className="text-sm text-zinc-700">
+        العملاء لا يرون المسودات حتى تنشرها.
+        {needReview > 0 &&
+          ` منها ${arabicCount(needReview, ITEMS)} بسعر يحتاج مراجعتك؛ الصنف الذي سعره يحتاج مراجعة لا يُنشر حتى تحفظ سعره من «تعديل».`}
+      </p>
+      {ready > 0 && (
+        <ActionForm action={publishAllAction} className="flex flex-col gap-2">
+          <button className="btn-primary min-h-11 self-start">
+            {needReview > 0 ? `نشر الجاهز (${ready})` : "نشر الكل"}
+          </button>
+        </ActionForm>
+      )}
+    </section>
+  );
+}
+
 async function MenuEditor() {
   const auth = await requireOwner();
   const sections = await getMenu(getPool(), auth.active.establishmentId);
@@ -212,6 +241,8 @@ async function MenuEditor() {
           </Link>
         </div>
       </header>
+
+      <DraftsBanner sections={sections} />
 
       <details className="rounded-xl border border-zinc-200 bg-white p-4" open={sections.length === 0}>
         <summary className="cursor-pointer py-2.5 font-semibold">استيراد المنيو من صورة</summary>

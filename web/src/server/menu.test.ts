@@ -13,6 +13,7 @@ import {
   getMenu,
   getPublicMenu,
   itemInputSchema,
+  publishAllDrafts,
   setItemPublished,
   setItemSoldOut,
   updateItem,
@@ -110,6 +111,56 @@ describe("menu management", () => {
     expect(await setItemPublished(app, shopA.id, created.id, true)).toEqual({ ok: false, reason: "price_needs_review" });
     await updateItem(app, shopA.id, created.id, item(sectionId, { price: "30" }), randomUUID());
     expect(await setItemPublished(app, shopA.id, created.id, true)).toEqual({ ok: true });
+  });
+
+  it("publishes all drafts at once, except prices that still need review, and only for this establishment", async () => {
+    const shop = await seedShop(`menu-pub-${Date.now() % 1e6}`);
+    const other = await seedShop(`menu-pub-o-${Date.now() % 1e6}`);
+    const sectionId = await createSection(app, shop.id, { nameAr: "قهوة", nameEn: null });
+    const otherSection = await createSection(app, other.id, { nameAr: "قهوة", nameEn: null });
+    const a = await createItem(app, shop.id, item(sectionId, { nameAr: "لاتيه" }));
+    const b = await createItem(app, shop.id, item(sectionId, { nameAr: "موكا" }));
+    const review = await createItem(app, shop.id, item(sectionId, { nameAr: "كورتادو" }));
+    const otherDraft = await createItem(app, other.id, item(otherSection, { nameAr: "شاي" }));
+    if (!a.ok || !b.ok || !review.ok || !otherDraft.ok) throw new Error("setup");
+    await setItemPublished(app, shop.id, b.id, true);
+    await owner.query("select set_config('app.establishment_id', $1, false)", [shop.id]);
+    await owner.query("update menu_items set price_needs_review = true where id = $1", [review.id]);
+
+    expect(await publishAllDrafts(app, shop.id)).toEqual({ published: 1, leftNeedingReview: 1 });
+    const status = new Map((await getMenu(app, shop.id)).flatMap((s) => s.items).map((i) => [i.id, i.status]));
+    expect(status.get(a.id)).toBe("published");
+    expect(status.get(b.id)).toBe("published");
+    expect(status.get(review.id)).toBe("draft");
+    const otherItems = (await getMenu(app, other.id)).flatMap((s) => s.items);
+    expect(otherItems.map((i) => i.status)).toEqual(["draft"]);
+
+    // Nothing left to publish: a second press changes nothing.
+    expect(await publishAllDrafts(app, shop.id)).toEqual({ published: 0, leftNeedingReview: 1 });
+  });
+
+  it("brings a sold-out item back at the start of the branch's own business day", async () => {
+    const shop = await seedShop(`menu-so-${Date.now() % 1e6}`);
+    await withTenant(app, shop.id, (c) =>
+      c.query(
+        "insert into branches (establishment_id, name, timezone, business_day_starts_at) values ($1, 'دبي', 'Asia/Dubai', '06:30')",
+        [shop.id],
+      ),
+    );
+    const sectionId = await createSection(app, shop.id, { nameAr: "حلويات", nameEn: null });
+    const created = await createItem(app, shop.id, item(sectionId));
+    if (!created.ok) throw new Error("setup");
+    await setItemSoldOut(app, shop.id, created.id, true);
+    await owner.query("select set_config('app.establishment_id', $1, false)", [shop.id]);
+    const { rows } = await owner.query<{ local: string; hours_ahead: number }>(
+      `select to_char(sold_out_until at time zone 'Asia/Dubai', 'HH24:MI') as local,
+              (extract(epoch from sold_out_until - now()) / 3600)::float8 as hours_ahead
+       from menu_items where id = $1`,
+      [created.id],
+    );
+    expect(rows[0].local).toBe("06:30");
+    expect(rows[0].hours_ahead).toBeGreaterThan(0);
+    expect(rows[0].hours_ahead).toBeLessThanOrEqual(24);
   });
 
   it("marks an item sold out until 04:00 Riyadh time on the next business day", async () => {
