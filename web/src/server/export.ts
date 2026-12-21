@@ -35,7 +35,7 @@ export function exportEstablishment(pool: Pool, establishmentId: string): Promis
       format_version: 1,
       exported_at: new Date().toISOString(),
       establishment: await one(
-        `select e.id, e.name, e.slug, e.created_at, e.google_review_url, e.brand_color,
+        `select e.id, e.name, e.slug, e.created_at, e.google_review_url, e.brand_color, e.tagline,
                 exists (select 1 from establishment_logos l where l.establishment_id = e.id) as has_logo
          from establishments e`,
       ),
@@ -45,7 +45,8 @@ export function exportEstablishment(pool: Pool, establishmentId: string): Promis
       menu_items: await rows(
         "menu_items",
         `select id, section_id, name_ar, name_en, description_ar, description_en, price::text as price, calories, allergens,
-                status, price_needs_review, sold_out_until, position, created_at, updated_at
+                status, price_needs_review, sold_out_until, position, created_at, updated_at,
+                exists (select 1 from menu_item_photos p where p.item_id = menu_items.id) as has_photo
          from menu_items order by position, created_at`,
       ),
       menu_item_options: await rows(
@@ -77,7 +78,7 @@ export function exportEstablishment(pool: Pool, establishmentId: string): Promis
       ),
       menu_imports: await rows(
         "menu_imports",
-        "select id, status, model, error_code, input_tokens, output_tokens, items_created, created_at, finished_at from menu_imports order by created_at",
+        "select id, status, model, error_code, input_tokens, output_tokens, items_created, source, source_host, photos_attached, created_at, finished_at from menu_imports order by created_at",
       ),
       audit_events: await rows(
         "audit_events",

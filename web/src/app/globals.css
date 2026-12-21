@@ -36,6 +36,13 @@ body {
   font-family: var(--font-sans);
 }
 
+/* Section links glide to their target, unless the visitor asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
 @layer base {
   /* Anchors and keyboard focus stop below sticky headers instead of under them. */
   html {
