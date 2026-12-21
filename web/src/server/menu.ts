@@ -366,10 +366,16 @@ export async function publishAllDrafts(
   establishmentId: string,
 ): Promise<{ published: number; leftNeedingReview: number }> {
   return withDbContext(pool, { establishmentId }, async (client) => {
+    // RLS already limits rows to this establishment; the filter repeats it so a
+    // mistake in the database context can never publish another shop's drafts.
     const res = await client.query(
-      "update menu_items set status = 'published' where status = 'draft' and not price_needs_review",
+      "update menu_items set status = 'published' where establishment_id = $1 and status = 'draft' and not price_needs_review",
+      [establishmentId],
     );
-    const left = await client.query<{ n: number }>("select count(*)::int as n from menu_items where status = 'draft'");
+    const left = await client.query<{ n: number }>(
+      "select count(*)::int as n from menu_items where establishment_id = $1 and status = 'draft'",
+      [establishmentId],
+    );
     return { published: res.rowCount ?? 0, leftNeedingReview: left.rows[0].n };
   });
 }

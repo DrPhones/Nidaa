@@ -1,6 +1,7 @@
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
+import { toLatinDigits } from "../../lib/digits";
 import { withDbContext } from "../db/tenant";
 
 export const CODE_TTL_MINUTES = 10;
@@ -24,11 +25,7 @@ export const emailSchema = z
   .pipe(z.email());
 
 /** Arabic-Indic (٠-٩) and Persian (۰-۹) digits, as phone keyboards type them, become 0-9. */
-function westernDigits(value: string): string {
-  return value.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) & 0xf));
-}
-
-const codeSchema = z.string().transform(westernDigits).pipe(z.string().trim().regex(/^[0-9]{6}$/));
+const codeSchema = z.string().transform(toLatinDigits).pipe(z.string().trim().regex(/^[0-9]{6}$/));
 
 export interface LoginCodeSender {
   /** Delivers the code. `idempotencyKey` is stable for this one code. */
