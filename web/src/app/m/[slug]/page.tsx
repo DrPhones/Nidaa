@@ -2,16 +2,23 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense, cache } from "react";
+import type { Catalogue } from "@/lib/cart";
 import { CURRENCY, formatAmount, formatPrice } from "@/lib/price";
+import { branchAddress, listPublicBranches } from "@/server/branch-location";
 import { brandStyle, getPublicBranding } from "@/server/branding";
 import { getPool } from "@/server/db/pool";
 import { ALLERGEN_LABELS, getPublicMenu, type MenuItem } from "@/server/menu";
+import { AddToCart, CartProvider } from "./cart";
 import { SectionNav } from "./section-nav";
 
 /** One read per request, shared by the page and its title. */
 const loadShop = cache(async (slug: string) => {
-  const [menu, branding] = await Promise.all([getPublicMenu(getPool(), slug), getPublicBranding(getPool(), slug)]);
-  return { menu, branding };
+  const [menu, branding, branches] = await Promise.all([
+    getPublicMenu(getPool(), slug),
+    getPublicBranding(getPool(), slug),
+    listPublicBranches(getPool(), slug),
+  ]);
+  return { menu, branding, branches };
 });
 
 export async function generateMetadata({ params }: PageProps<"/m/[slug]">): Promise<Metadata> {
@@ -83,13 +90,14 @@ function Item({ item, slug }: { item: MenuItem; slug: string }) {
             ))}
           </p>
         )}
-        {(item.calories !== null || item.allergens.length > 0 || item.soldOut) && (
-          <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-600">
+        <div className="mt-auto flex items-end justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1 text-xs text-zinc-600">
             {item.soldOut && <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-900">نفد اليوم</span>}
             {item.calories !== null && <span>{item.calories} سعرة</span>}
             {item.allergens.length > 0 && <span>يحتوي: {item.allergens.map((a) => ALLERGEN_LABELS[a]).join("، ")}</span>}
           </div>
-        )}
+          {!item.soldOut && <AddToCart itemId={item.id} name={item.nameAr} />}
+        </div>
       </div>
     </li>
   );
@@ -97,12 +105,29 @@ function Item({ item, slug }: { item: MenuItem; slug: string }) {
 
 async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { menu, branding } = await loadShop(slug);
+  const { menu, branding, branches } = await loadShop(slug);
   if (!menu) notFound();
+  // Only branches the owner gave a place for: a name alone tells the customer nothing new.
+  const places = branches.map((branch) => ({ ...branch, address: branchAddress(branch) })).filter((branch) => branch.address !== null || branch.mapsUrl !== null);
   const logoVersion = branding?.logoVersion ?? null;
+  // What the cart may hold: the items that can be ordered now, with today's prices.
+  const catalogue: Catalogue = {};
+  for (const section of menu.sections) {
+    for (const item of section.items) {
+      if (item.soldOut) continue;
+      const option = (o: (typeof item.options)[number]) => ({ id: o.id, name: o.nameAr, price: o.price });
+      catalogue[item.id] = {
+        name: item.nameAr,
+        price: item.price,
+        sizes: item.options.filter((o) => o.kind === "size").map(option),
+        addons: item.options.filter((o) => o.kind === "addon").map(option),
+      };
+    }
+  }
 
   return (
     <div style={brandStyle(branding)} className="flex flex-1 flex-col bg-zinc-50">
+      <CartProvider slug={slug} catalogue={catalogue}>
       {/* The shop's own colour, logo and tagline. White text on the brand colour is checked for contrast when the colour is saved. */}
       <header className="relative overflow-hidden bg-brand text-white">
         <div
@@ -162,6 +187,32 @@ async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
       </div>
 
       <footer className="border-t border-zinc-200 bg-white">
+        {places.length > 0 && (
+          <section aria-labelledby="branches-title" className="mx-auto max-w-3xl border-b border-zinc-200 px-4 py-6">
+            <h2 id="branches-title" className="mb-3 text-lg font-bold text-zinc-900">
+              {places.length === 1 ? "موقعنا" : "فروعنا"}
+            </h2>
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {places.map((branch) => (
+                <li key={branch.id} className="flex flex-col gap-1 rounded-2xl border border-zinc-200 p-3">
+                  <span className="font-semibold text-zinc-900">{branch.name}</span>
+                  {branch.address && <span className="text-sm leading-relaxed text-zinc-700">{branch.address}</span>}
+                  {branch.mapsUrl && (
+                    <a
+                      href={branch.mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center self-start font-medium text-brand underline underline-offset-4"
+                    >
+                      افتح الموقع في الخرائط
+                      <span className="sr-only"> ({branch.name}، يفتح في نافذة جديدة)</span>
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <div className="mx-auto flex max-w-3xl flex-col items-center gap-1 px-4 py-6 text-center text-sm text-zinc-600">
           <p>الأسعار بالريال السعودي</p>
           <Link href="/privacy" className="inline-flex min-h-11 items-center underline underline-offset-4">
@@ -169,6 +220,7 @@ async function PublicMenu({ params }: { params: Promise<{ slug: string }> }) {
           </Link>
         </div>
       </footer>
+      </CartProvider>
     </div>
   );
 }

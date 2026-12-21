@@ -41,6 +41,14 @@ export default function PrivacyPage() {
       </section>
 
       <section className="flex flex-col gap-2">
+        <h2 className="text-lg font-semibold">سلة المنيو</h2>
+        <ul className="list-disc ps-6">
+          <li>الأصناف التي تضعها في السلة تُحفظ في متصفحك على هذا الجهاز فقط، ولا تُرسل إلينا ولا إلى المنشأة.</li>
+          <li>السلة قائمة تعرضها على الكاشير. تستطيع إفراغها من السلة نفسها في أي وقت.</li>
+        </ul>
+      </section>
+
+      <section className="flex flex-col gap-2">
         <h2 className="text-lg font-semibold">بطاقة الأختام</h2>
         <ul className="list-disc ps-6">
           <li>البطاقة بلا اسم ولا رقم جوال. رابطها السري يُحفظ في متصفحك على هذا الجهاز.</li>
