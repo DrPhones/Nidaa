@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { requireActive } from "@/server/dal";
+import { CARDS, arabicCount } from "@/lib/arabic-count";
 import { getPool } from "@/server/db/pool";
 import { getProgram, loyaltyStats } from "@/server/loyalty";
 import { ProgramForm } from "./program-form";
@@ -32,7 +33,9 @@ async function Loyalty() {
           <ProgramForm program={program} />
           {stats && (
             <p className="text-sm text-zinc-600">
-              {stats.cards} بطاقة، منها {stats.activeCards} استُخدمت آخر 90 يوماً، و{stats.redemptions} مكافأة صُرفت في نفس الفترة.
+              {stats.cards === 0
+                ? "لا بطاقات بعد."
+                : `${arabicCount(stats.cards, CARDS)}. استُخدم منها في آخر 90 يوماً: ${stats.activeCards}. المكافآت المصروفة في نفس الفترة: ${stats.redemptions}.`}
             </p>
           )}
           <p className="text-xs text-zinc-500">
