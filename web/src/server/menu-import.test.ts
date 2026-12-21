@@ -4,7 +4,20 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { ClaudeMenuExtractor } from "./claude-menu-extractor";
 import { withTenant } from "./db/tenant";
-import { getMenu, setItemPublished, updateItem, itemInputSchema } from "./menu";
+import { MAX_ITEM_PHOTO_BYTES } from "./images";
+import {
+  confirmImportedPrices,
+  deleteItem,
+  getItemPhoto,
+  getMenu,
+  getPublicItemPhoto,
+  getPublicMenu,
+  itemInputSchema,
+  removeItemPhoto,
+  setItemPhoto,
+  setItemPublished,
+  updateItem,
+} from "./menu";
 import {
   MAX_IMAGES,
   MAX_IMAGE_BYTES,
@@ -12,7 +25,9 @@ import {
   MenuImportError,
   detectImageType,
   importMenuFromImages,
+  importMenuFromUrl,
   normalizePrice,
+  parseMenuUrl,
   type MenuExtraction,
   type MenuExtractor,
   type MenuImage,
@@ -27,8 +42,8 @@ const sampleMenu: MenuExtraction = {
       name_ar: "الأطباق الرئيسية",
       name_en: "Mains",
       items: [
-        { name_ar: "برياني دجاج", name_en: "Chicken Biryani", description_ar: null, price: "٢٥٫٥٠ ر.س" },
-        { name_ar: "مندي", name_en: null, description_ar: "صغير 30، كبير 55", price: null },
+        { name_ar: "برياني دجاج", name_en: "Chicken Biryani", description_ar: null, price: "٢٥٫٥٠ ر.س", photo: null },
+        { name_ar: "مندي", name_en: null, description_ar: "صغير 30، كبير 55", price: null, photo: null },
       ],
     },
     { name_ar: "فارغ", name_en: null, items: [] },
@@ -41,11 +56,18 @@ class FakeExtractor implements MenuExtractor {
   calls = 0;
   received: MenuImage[][] = [];
   constructor(private readonly result: MenuExtraction | MenuImportError) {}
+  urls: string[] = [];
   async extract(images: MenuImage[]) {
     this.calls++;
     this.received.push(images);
     if (this.result instanceof MenuImportError) throw this.result;
     return { menu: this.result, usage: { inputTokens: 1500, outputTokens: 400 } };
+  }
+  async extractFromUrl(url: string) {
+    this.calls++;
+    this.urls.push(url);
+    if (this.result instanceof MenuImportError) throw this.result;
+    return { menu: this.result, usage: { inputTokens: 9000, outputTokens: 700 } };
   }
 }
 
@@ -60,7 +82,7 @@ async function newShop() {
     await c.query("insert into establishments (id, name, slug) values ($1, 'Import', $2)", [id, `imp-${id.slice(0, 8)}`]);
     await c.query("insert into memberships (establishment_id, user_id, role) values ($1, $2, 'owner')", [id, userId]);
   });
-  return { establishmentId: id, userId };
+  return { establishmentId: id, userId, slug: `imp-${id.slice(0, 8)}` };
 }
 
 beforeAll(async () => {
@@ -95,22 +117,22 @@ describe("image and price checks", () => {
 });
 
 describe("importMenuFromImages", () => {
-  it("reads up to four photos together, in order, and refuses more before calling the model", async () => {
+  it("reads up to twelve photos together, in order, and refuses more before calling the model", async () => {
     const shop = await newShop();
     const photo = (n: number): MenuImage => ({ data: Buffer.concat([JPEG, Buffer.from([n])]), mediaType: "image/jpeg" });
-    const four = [1, 2, 3, 4].map(photo);
+    const twelve = Array.from({ length: 12 }, (_, n) => photo(n));
     const extractor = new FakeExtractor(sampleMenu);
-    expect(await importMenuFromImages(app, shop, four, extractor)).toEqual({ ok: true, sections: 1, items: 2 });
-    expect(extractor.received).toEqual([four]);
+    expect(await importMenuFromImages(app, shop, twelve, extractor)).toEqual({ ok: true, sections: 1, items: 2, photos: 0 });
+    expect(extractor.received).toEqual([twelve]);
 
     const refused = new FakeExtractor(sampleMenu);
-    const five = [1, 2, 3, 4, 5].map(photo);
-    expect(await importMenuFromImages(app, shop, five, refused)).toEqual({ ok: false, reason: "invalid_image" });
+    const thirteen = Array.from({ length: 13 }, (_, n) => photo(n));
+    expect(await importMenuFromImages(app, shop, thirteen, refused)).toEqual({ ok: false, reason: "invalid_image" });
     expect(await importMenuFromImages(app, shop, [], refused)).toEqual({ ok: false, reason: "invalid_image" });
     const big = { data: Buffer.alloc(MAX_IMAGE_BYTES), mediaType: "image/jpeg" as const };
     expect(await importMenuFromImages(app, shop, [big, big, big], refused)).toEqual({ ok: false, reason: "invalid_image" });
     expect(refused.calls).toBe(0);
-    expect(MAX_IMAGES).toBe(4);
+    expect(MAX_IMAGES).toBe(12);
     // Refused requests do not use up the daily allowance.
     const { rows } = await withTenant(app, shop.establishmentId, (c) => c.query<{ n: number }>("select count(*)::int as n from menu_imports"));
     expect(rows[0].n).toBe(1);
@@ -119,7 +141,7 @@ describe("importMenuFromImages", () => {
   it("saves everything as drafts whose prices must be reviewed before publishing", async () => {
     const shop = await newShop();
     const result = await importMenuFromImages(app, shop, [{ data: JPEG, mediaType: "image/jpeg" }], new FakeExtractor(sampleMenu));
-    expect(result).toEqual({ ok: true, sections: 1, items: 2 });
+    expect(result).toEqual({ ok: true, sections: 1, items: 2, photos: 0 });
 
     const menu = await getMenu(app, shop.establishmentId);
     expect(menu).toHaveLength(1);
@@ -180,6 +202,188 @@ describe("importMenuFromImages", () => {
   });
 });
 
+describe("dish photos", () => {
+  const thumb = (n: number) => ({ data: Buffer.concat([JPEG, Buffer.from([0xaa, n])]), mediaType: "image/jpeg" as const });
+  const withThumb = (n: number): MenuImage => ({ data: Buffer.concat([JPEG, Buffer.from([n])]), mediaType: "image/jpeg", thumb: thumb(n) });
+  const dish = (name: string, photo: number | null) => ({ name_ar: name, name_en: null, description_ar: null, price: "20", photo });
+
+  it("a photo of one dish becomes that item's photo; a page several items share does not", async () => {
+    const shop = await newShop();
+    const extraction: MenuExtraction = {
+      sections: [
+        { name_ar: "الأطباق", name_en: null, items: [dish("كبسة", 1), dish("مندي", 2), dish("شاي", 3), dish("قهوة", 3), dish("ماء", 9)] },
+      ],
+    };
+    const images = [1, 2, 3].map(withThumb);
+    expect(await importMenuFromImages(app, shop, images, new FakeExtractor(extraction))).toEqual({
+      ok: true,
+      sections: 1,
+      items: 5,
+      photos: 2,
+    });
+    const items = (await getMenu(app, shop.establishmentId))[0].items;
+    expect(items.map((i) => [i.nameAr, i.photoVersion !== null])).toEqual([
+      ["كبسة", true],
+      ["مندي", true],
+      ["شاي", false],
+      ["قهوة", false],
+      ["ماء", false],
+    ]);
+    expect((await getItemPhoto(app, shop.establishmentId, items[0].id))?.data).toEqual(thumb(1).data);
+    expect((await getItemPhoto(app, shop.establishmentId, items[1].id))?.data).toEqual(thumb(2).data);
+    const logged = await withTenant(app, shop.establishmentId, (c) => c.query("select source, photos_attached from menu_imports"));
+    expect(logged.rows).toEqual([{ source: "images", photos_attached: 2 }]);
+
+    // Drafts stay private: the public route sees the photo only once the item is published.
+    expect(await getPublicItemPhoto(app, shop.slug, items[0].id)).toBeNull();
+    await confirmImportedPrices(app, shop.establishmentId, shop.userId, [{ itemId: items[0].id, price: "20.00" }], true);
+    expect((await getPublicItemPhoto(app, shop.slug, items[0].id))?.data).toEqual(thumb(1).data);
+    expect(await getPublicItemPhoto(app, shop.slug, items[1].id)).toBeNull();
+    const other = await newShop();
+    expect(await getPublicItemPhoto(app, other.slug, items[0].id)).toBeNull();
+    expect(await getItemPhoto(app, other.establishmentId, items[0].id)).toBeNull();
+    const menu = await getPublicMenu(app, shop.slug);
+    expect(menu?.sections[0].items.map((i) => [i.nameAr, i.photoVersion !== null])).toEqual([["كبسة", true]]);
+  });
+
+  it("refuses a display photo over the size limit before calling the model", async () => {
+    const shop = await newShop();
+    const extractor = new FakeExtractor(sampleMenu);
+    const big: MenuImage = { data: JPEG, mediaType: "image/jpeg", thumb: { data: Buffer.alloc(MAX_ITEM_PHOTO_BYTES + 1), mediaType: "image/jpeg" } };
+    expect(await importMenuFromImages(app, shop, [big], extractor)).toEqual({ ok: false, reason: "invalid_image" });
+    expect(extractor.calls).toBe(0);
+  });
+
+  it("the owner sets, replaces and removes an item's photo; only real images of their own items", async () => {
+    const shop = await newShop();
+    const other = await newShop();
+    await importMenuFromImages(app, shop, [{ data: JPEG, mediaType: "image/jpeg" }], new FakeExtractor(sampleMenu));
+    const item = (await getMenu(app, shop.establishmentId))[0].items[0];
+
+    expect(await setItemPhoto(app, shop.establishmentId, item.id, Buffer.from("<svg onload=alert(1)>"))).toEqual({ ok: false, reason: "not_an_image" });
+    expect(await setItemPhoto(app, shop.establishmentId, item.id, Buffer.alloc(MAX_ITEM_PHOTO_BYTES + 1, 0xff))).toEqual({ ok: false, reason: "too_big" });
+    expect(await setItemPhoto(app, other.establishmentId, item.id, JPEG)).toEqual({ ok: false, reason: "not_found" });
+    expect(await setItemPhoto(app, shop.establishmentId, item.id, JPEG)).toEqual({ ok: true });
+    expect(await setItemPhoto(app, shop.establishmentId, item.id, PNG)).toEqual({ ok: true });
+    expect(await getItemPhoto(app, shop.establishmentId, item.id)).toEqual({ data: PNG, mediaType: "image/png" });
+
+    expect(await removeItemPhoto(app, other.establishmentId, item.id)).toBe(false);
+    expect(await removeItemPhoto(app, shop.establishmentId, item.id)).toBe(true);
+    expect(await getItemPhoto(app, shop.establishmentId, item.id)).toBeNull();
+
+    // Deleting the item takes its photo with it.
+    await setItemPhoto(app, shop.establishmentId, item.id, JPEG);
+    await deleteItem(app, shop.establishmentId, item.id);
+    const left = await withTenant(app, shop.establishmentId, (c) => c.query<{ n: number }>("select count(*)::int as n from menu_item_photos"));
+    expect(left.rows[0].n).toBe(0);
+  });
+});
+
+describe("importMenuFromUrl", () => {
+  it("accepts public web addresses only", () => {
+    expect(parseMenuUrl("https://example-cafe.com/menu?lang=ar#top")?.href).toBe("https://example-cafe.com/menu?lang=ar");
+    expect(parseMenuUrl("  cafe.sa/menu.pdf ")?.href).toBe("https://cafe.sa/menu.pdf");
+    expect(parseMenuUrl("http://cafe.sa/")?.href).toBe("http://cafe.sa/");
+    for (const bad of [
+      "",
+      "ftp://cafe.sa/menu",
+      "javascript:alert(1)",
+      "file:///etc/passwd",
+      "https://127.0.0.1/menu",
+      "https://[::1]/menu",
+      "https://10.0.0.5/",
+      "https://localhost/menu",
+      "https://intranet/menu",
+      "https://printer.local/",
+      "https://user:pass@cafe.sa/",
+      "https://cafe.sa/" + "a".repeat(600),
+    ]) {
+      expect(parseMenuUrl(bad), bad).toBeNull();
+    }
+  });
+
+  it("hands the cleaned address to the reader and saves drafts, recording only the host", async () => {
+    const shop = await newShop();
+    const extractor = new FakeExtractor(sampleMenu);
+    expect(await importMenuFromUrl(app, shop, " cafe.sa/menu#x ", extractor)).toEqual({ ok: true, sections: 1, items: 2, photos: 0 });
+    expect(extractor.urls).toEqual(["https://cafe.sa/menu"]);
+    const items = (await getMenu(app, shop.establishmentId))[0].items;
+    expect(items.every((i) => i.status === "draft" && i.priceNeedsReview)).toBe(true);
+    const logged = await withTenant(app, shop.establishmentId, (c) => c.query("select source, source_host, status from menu_imports"));
+    expect(logged.rows).toEqual([{ source: "url", source_host: "cafe.sa", status: "done" }]);
+  });
+
+  it("refuses a bad address without calling the model or using the daily allowance; an unreadable link is recorded", async () => {
+    const shop = await newShop();
+    const extractor = new FakeExtractor(sampleMenu);
+    expect(await importMenuFromUrl(app, shop, "https://192.168.1.1/menu", extractor)).toEqual({ ok: false, reason: "invalid_url" });
+    expect(extractor.calls).toBe(0);
+    const failing = new FakeExtractor(new MenuImportError("link_unreadable"));
+    expect(await importMenuFromUrl(app, shop, "https://cafe.sa/menu", failing)).toEqual({ ok: false, reason: "link_unreadable" });
+    const logged = await withTenant(app, shop.establishmentId, (c) => c.query("select status, error_code from menu_imports"));
+    expect(logged.rows).toEqual([{ status: "failed", error_code: "link_unreadable" }]);
+  });
+});
+
+describe("confirmImportedPrices", () => {
+  it("confirms and publishes the listed items in one go, for this shop only, and never an item already reviewed", async () => {
+    const shop = await newShop();
+    const other = await newShop();
+    await importMenuFromImages(app, shop, [{ data: JPEG, mediaType: "image/jpeg" }], new FakeExtractor(sampleMenu));
+    await importMenuFromImages(app, other, [{ data: JPEG, mediaType: "image/jpeg" }], new FakeExtractor(sampleMenu));
+    const [biryani, mandi] = (await getMenu(app, shop.establishmentId))[0].items;
+    const foreign = (await getMenu(app, other.establishmentId))[0].items[0];
+
+    // The owner already reviewed the biryani by hand at 27.00: a stale review page must not overwrite it.
+    await updateItem(
+      app,
+      shop.establishmentId,
+      biryani.id,
+      itemInputSchema.parse({ sectionId: biryani.sectionId, nameAr: biryani.nameAr, price: "27.00" }),
+      shop.userId,
+    );
+    const result = await confirmImportedPrices(
+      app,
+      shop.establishmentId,
+      shop.userId,
+      [
+        { itemId: biryani.id, price: "1.00" },
+        { itemId: mandi.id, price: "30.00" },
+        { itemId: foreign.id, price: "5.00" },
+      ],
+      true,
+    );
+    expect(result).toEqual({ confirmed: 1, published: 1 });
+    const after = (await getMenu(app, shop.establishmentId))[0].items;
+    expect(after.map((i) => [i.nameAr, i.price, i.status, i.priceNeedsReview])).toEqual([
+      ["برياني دجاج", "27.00", "draft", false],
+      ["مندي", "30.00", "published", false],
+    ]);
+    const untouched = (await getMenu(app, other.establishmentId))[0].items[0];
+    expect([untouched.price, untouched.status, untouched.priceNeedsReview]).toEqual(["25.50", "draft", true]);
+
+    // The price change is in the audit log with the owner as the actor.
+    const audit = await withTenant(app, shop.establishmentId, (c) =>
+      c.query<{ actor_user_id: string }>("select actor_user_id from audit_events where action = 'item.price_changed' and target_id = $1", [mandi.id]),
+    );
+    expect(audit.rows).toEqual([{ actor_user_id: shop.userId }]);
+  });
+
+  it("refuses a malformed price or id before touching anything; without publish the items stay drafts", async () => {
+    const shop = await newShop();
+    await importMenuFromImages(app, shop, [{ data: JPEG, mediaType: "image/jpeg" }], new FakeExtractor(sampleMenu));
+    const [biryani] = (await getMenu(app, shop.establishmentId))[0].items;
+    await expect(confirmImportedPrices(app, shop.establishmentId, shop.userId, [{ itemId: biryani.id, price: "12.345" }], true)).rejects.toThrow();
+    await expect(confirmImportedPrices(app, shop.establishmentId, shop.userId, [{ itemId: "x", price: "12" }], true)).rejects.toThrow();
+    expect(await confirmImportedPrices(app, shop.establishmentId, shop.userId, [{ itemId: biryani.id, price: "25.50" }], false)).toEqual({
+      confirmed: 1,
+      published: 0,
+    });
+    const item = (await getMenu(app, shop.establishmentId))[0].items[0];
+    expect([item.status, item.priceNeedsReview]).toEqual(["draft", false]);
+  });
+});
+
 /** Builds a real SDK client whose HTTP layer is replaced by `respond`. */
 function sdkWith(respond: (req: { url: string; headers: Headers; body: Record<string, unknown> }) => Response) {
   const seen: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
@@ -196,13 +400,17 @@ function sdkWith(respond: (req: { url: string; headers: Headers; body: Record<st
 }
 
 function messageResponse(text: string, stopReason = "end_turn"): Response {
+  return contentResponse([{ type: "text", text }], stopReason);
+}
+
+function contentResponse(content: unknown[], stopReason = "end_turn"): Response {
   return new Response(
     JSON.stringify({
       id: "msg_test",
       type: "message",
       role: "assistant",
       model: "claude-opus-5-5",
-      content: [{ type: "text", text }],
+      content,
       stop_reason: stopReason,
       stop_sequence: null,
       usage: { input_tokens: 2100, output_tokens: 350 },
@@ -262,5 +470,61 @@ describe("ClaudeMenuExtractor (SDK request and response handling, no network)", 
     await expect(new ClaudeMenuExtractor("m", badKey.client).extract([{ data: PNG, mediaType: "image/png" }])).rejects.toMatchObject({
       code: "not_configured",
     });
+  });
+});
+
+describe("ClaudeMenuExtractor reading a link (no network)", () => {
+  const fetchUse = { type: "server_tool_use", id: "srvtoolu_1", name: "web_fetch", input: { url: "https://cafe.sa/menu" } };
+  const fetched = {
+    type: "web_fetch_tool_result",
+    tool_use_id: "srvtoolu_1",
+    content: {
+      type: "web_fetch_result",
+      url: "https://cafe.sa/menu",
+      retrieved_at: "2026-12-21T00:00:00Z",
+      content: { type: "document", source: { type: "text", media_type: "text/plain", data: "برياني دجاج 25.50" }, title: null, citations: null },
+    },
+  };
+  const fetchFailed = {
+    type: "web_fetch_tool_result",
+    tool_use_id: "srvtoolu_1",
+    content: { type: "web_fetch_tool_result_error", error_code: "url_not_accessible" },
+  };
+
+  it("lets the API fetch the address with the web fetch tool and reads the answer after it", async () => {
+    const { client, seen } = sdkWith(() =>
+      contentResponse([{ type: "text", text: "I will fetch the page." }, fetchUse, fetched, { type: "text", text: JSON.stringify(sampleMenu) }]),
+    );
+    const result = await new ClaudeMenuExtractor("claude-opus-5-5", client).extractFromUrl("https://cafe.sa/menu");
+    expect(result.menu.sections[0].items[0].name_ar).toBe("برياني دجاج");
+    expect(seen).toHaveLength(1);
+    const body = seen[0].body as { tools: { type: string; name: string; max_uses: number }[]; messages: { content: string }[] };
+    expect(body.tools).toEqual([{ type: "web_fetch_20260318", name: "web_fetch", max_uses: 4, max_content_tokens: 80_000 }]);
+    expect(body.messages[0].content).toContain("https://cafe.sa/menu");
+    expect((seen[0].body.output_config as { format: { type: string } }).format.type).toBe("json_schema");
+  });
+
+  it("continues a paused turn by sending it back, and adds up the usage", async () => {
+    let call = 0;
+    const { client, seen } = sdkWith(() =>
+      ++call === 1 ? contentResponse([fetchUse], "pause_turn") : contentResponse([fetched, { type: "text", text: JSON.stringify(sampleMenu) }]),
+    );
+    const result = await new ClaudeMenuExtractor("claude-opus-5-5", client).extractFromUrl("https://cafe.sa/menu");
+    expect(seen).toHaveLength(2);
+    const second = seen[1].body.messages as { role: string }[];
+    expect(second.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(result.usage).toEqual({ inputTokens: 4200, outputTokens: 700 });
+  });
+
+  it("says the link could not be opened when every fetch failed, and gives up on a turn that never finishes", async () => {
+    const failed = sdkWith(() => contentResponse([fetchUse, fetchFailed, { type: "text", text: '{"sections":[]}' }]));
+    await expect(new ClaudeMenuExtractor("m", failed.client).extractFromUrl("https://cafe.sa/menu")).rejects.toMatchObject({
+      code: "link_unreadable",
+    });
+    const stuck = sdkWith(() => contentResponse([fetchUse], "pause_turn"));
+    await expect(new ClaudeMenuExtractor("m", stuck.client).extractFromUrl("https://cafe.sa/menu")).rejects.toMatchObject({
+      code: "unavailable",
+    });
+    expect(stuck.seen).toHaveLength(4);
   });
 });

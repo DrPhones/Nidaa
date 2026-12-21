@@ -26,17 +26,27 @@ export const brandColorSchema = z
   .transform((v) => v.toLowerCase())
   .refine((v) => contrastWithWhite(v) >= MIN_CONTRAST_WITH_WHITE, "اللون فاتح جداً: النص الأبيض عليه لا يُقرأ. اختر لوناً أغمق.");
 
-export type Branding = { brandColor: string | null; logoVersion: number | null };
+export type Branding = { brandColor: string | null; logoVersion: number | null; tagline: string | null };
+
+/** The line under the shop's name on its customer pages. Plain text, one line. */
+export const taglineSchema = z
+  .string()
+  .transform((v) => v.replace(/\s+/g, " ").trim())
+  .pipe(z.string().max(120, "العبارة طويلة: حتى 120 حرفاً"));
 
 async function readBranding(client: import("pg").PoolClient, establishmentId: string): Promise<Branding> {
-  const { rows } = await client.query<{ brand_color: string | null; logo_version: string | null }>(
-    `select e.brand_color, (extract(epoch from l.updated_at) * 1000)::bigint::text as logo_version
+  const { rows } = await client.query<{ brand_color: string | null; logo_version: string | null; tagline: string | null }>(
+    `select e.brand_color, e.tagline, (extract(epoch from l.updated_at) * 1000)::bigint::text as logo_version
      from establishments e left join establishment_logos l on l.establishment_id = e.id
      where e.id = $1`,
     [establishmentId],
   );
   const r = rows[0];
-  return { brandColor: r?.brand_color ?? null, logoVersion: r?.logo_version ? Number(r.logo_version) : null };
+  return {
+    brandColor: r?.brand_color ?? null,
+    logoVersion: r?.logo_version ? Number(r.logo_version) : null,
+    tagline: r?.tagline ?? null,
+  };
 }
 
 export function getBranding(pool: Pool, establishmentId: string): Promise<Branding> {
@@ -56,6 +66,14 @@ export async function setBrandColor(pool: Pool, establishmentId: string, color: 
   if (color !== null) brandColorSchema.parse(color);
   await withDbContext(pool, { establishmentId }, (client) =>
     client.query("update establishments set brand_color = $2 where id = $1", [establishmentId, color]),
+  );
+}
+
+/** Sets the tagline; an empty one clears it. */
+export async function setTagline(pool: Pool, establishmentId: string, tagline: string): Promise<void> {
+  const value = taglineSchema.parse(tagline);
+  await withDbContext(pool, { establishmentId }, (client) =>
+    client.query("update establishments set tagline = $2 where id = $1", [establishmentId, value === "" ? null : value]),
   );
 }
 

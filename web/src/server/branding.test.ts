@@ -50,12 +50,12 @@ describe("brand colour", () => {
   it("saves, reads back, resets, and only ever produces a safe inline style", async () => {
     const s = await shop();
     await setBrandColor(app, s.id, "#7c2d12");
-    expect(await getBranding(app, s.id)).toEqual({ brandColor: "#7c2d12", logoVersion: null });
-    expect(brandStyle({ brandColor: "#7c2d12", logoVersion: null })).toEqual({
+    expect(await getBranding(app, s.id)).toEqual({ brandColor: "#7c2d12", logoVersion: null, tagline: null });
+    expect(brandStyle({ brandColor: "#7c2d12", logoVersion: null, tagline: null })).toEqual({
       "--color-brand": "#7c2d12",
       "--color-brand-dark": "color-mix(in srgb, #7c2d12 85%, black)",
     });
-    expect(brandStyle({ brandColor: "#7c2d12;x:y", logoVersion: null })).toBeUndefined();
+    expect(brandStyle({ brandColor: "#7c2d12;x:y", logoVersion: null, tagline: null })).toBeUndefined();
     await expect(setBrandColor(app, s.id, "#ffff00")).rejects.toThrow();
     await setBrandColor(app, s.id, null);
     expect((await getBranding(app, s.id)).brandColor).toBeNull();

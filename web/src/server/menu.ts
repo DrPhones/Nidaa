@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import { z } from "zod";
 import { isPgError, withDbContext } from "./db/tenant";
+import { MAX_ITEM_PHOTO_BYTES, MAX_ITEM_PHOTOS, detectImageType, type ImageMediaType, type StoredPhoto } from "./images";
 
 export const ALLERGENS = [
   "gluten",
@@ -101,6 +102,8 @@ export type MenuItem = {
   status: "draft" | "published";
   priceNeedsReview: boolean;
   soldOut: boolean;
+  /** Set when the item has a photo; changes when the photo does, so its address can be cached for good. */
+  photoVersion: number | null;
   options: MenuOption[];
 };
 
@@ -138,11 +141,12 @@ function toItem(r: ItemRow): MenuItem {
     status: r.status,
     priceNeedsReview: r.price_needs_review,
     soldOut: r.sold_out,
+    photoVersion: null,
     options: [],
   };
 }
 
-/** Three queries, no N+1: sections, their items, and the items' options, grouped in memory. */
+/** Four queries, no N+1: sections, items, options and which items have a photo (never the photo bytes), grouped in memory. */
 async function readMenu(client: import("pg").PoolClient): Promise<MenuSection[]> {
   const sections = await client.query<{ id: string; name_ar: string; name_en: string | null }>(
     "select id, name_ar, name_en from menu_sections order by position, created_at",
@@ -157,10 +161,14 @@ async function readMenu(client: import("pg").PoolClient): Promise<MenuSection[]>
     list.push({ id: o.id, kind: o.kind, nameAr: o.name_ar, nameEn: o.name_en, price: o.price });
     byItem.set(o.item_id, list);
   }
+  const photos = await client.query<{ item_id: string; version: string }>(
+    "select item_id, (extract(epoch from updated_at) * 1000)::bigint::text as version from menu_item_photos",
+  );
+  const photoVersion = new Map(photos.rows.map((p) => [p.item_id, Number(p.version)]));
   const bySection = new Map<string, MenuItem[]>();
   for (const row of items.rows) {
     const list = bySection.get(row.section_id) ?? [];
-    list.push({ ...toItem(row), options: byItem.get(row.id) ?? [] });
+    list.push({ ...toItem(row), photoVersion: photoVersion.get(row.id) ?? null, options: byItem.get(row.id) ?? [] });
     bySection.set(row.section_id, list);
   }
   return sections.rows.map((s) => ({ id: s.id, nameAr: s.name_ar, nameEn: s.name_en, items: bySection.get(s.id) ?? [] }));
@@ -171,7 +179,7 @@ export function getMenu(pool: Pool, establishmentId: string): Promise<MenuSectio
   return withDbContext(pool, { establishmentId }, readMenu);
 }
 
-export type PublicMenu = { name: string; sections: MenuSection[] };
+export type PublicMenu = { name: string; tagline: string | null; sections: MenuSection[] };
 
 /**
  * The menu a customer sees. Runs with only the public slug set, so row level
@@ -180,10 +188,13 @@ export type PublicMenu = { name: string; sections: MenuSection[] };
 export async function getPublicMenu(pool: Pool, slug: string): Promise<PublicMenu | null> {
   if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug)) return null;
   return withDbContext(pool, { publicSlug: slug }, async (client) => {
-    const { rows } = await client.query<{ name: string }>("select name from establishments where slug = $1", [slug]);
+    const { rows } = await client.query<{ name: string; tagline: string | null }>(
+      "select name, tagline from establishments where slug = $1",
+      [slug],
+    );
     if (!rows[0]) return null;
     const sections = (await readMenu(client)).filter((s) => s.items.length > 0);
-    return { name: rows[0].name, sections };
+    return { name: rows[0].name, tagline: rows[0].tagline, sections };
   });
 }
 
@@ -410,5 +421,105 @@ export async function deleteOption(pool: Pool, establishmentId: string, optionId
   return withDbContext(pool, { establishmentId }, async (client) => {
     const res = await client.query("delete from menu_item_options where id = $1", [optionId]);
     return res.rowCount === 1;
+  });
+}
+
+// ---- Dish photos ----
+
+export type SetPhotoResult = { ok: true } | { ok: false; reason: "too_big" | "not_an_image" | "not_found" | "too_many" };
+
+/**
+ * Stores an item's photo after checking its real type from its bytes (PNG, JPEG
+ * or WebP only) and its size. The count is checked under a per-shop lock, so
+ * two uploads at once cannot pass the limit together.
+ */
+export async function setItemPhoto(pool: Pool, establishmentId: string, itemId: string, data: Buffer): Promise<SetPhotoResult> {
+  if (data.length === 0 || data.length > MAX_ITEM_PHOTO_BYTES) return { ok: false, reason: "too_big" };
+  const mediaType = detectImageType(data);
+  if (!mediaType) return { ok: false, reason: "not_an_image" };
+  return withDbContext(pool, { establishmentId }, async (client) => {
+    await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`item-photos:${establishmentId}`]);
+    const item = await client.query("select 1 from menu_items where id = $1 and establishment_id = $2", [itemId, establishmentId]);
+    if (item.rowCount !== 1) return { ok: false, reason: "not_found" } as const;
+    const kept = await client.query<{ n: number }>("select count(*)::int as n from menu_item_photos where item_id <> $1", [itemId]);
+    if (kept.rows[0].n >= MAX_ITEM_PHOTOS) return { ok: false, reason: "too_many" } as const;
+    await client.query(
+      `insert into menu_item_photos (item_id, establishment_id, media_type, data) values ($1, $2, $3, $4)
+       on conflict (item_id) do update set media_type = excluded.media_type, data = excluded.data, updated_at = now()`,
+      [itemId, establishmentId, mediaType, data],
+    );
+    return { ok: true } as const;
+  });
+}
+
+export async function removeItemPhoto(pool: Pool, establishmentId: string, itemId: string): Promise<boolean> {
+  return withDbContext(pool, { establishmentId }, async (client) => {
+    const res = await client.query("delete from menu_item_photos where item_id = $1 and establishment_id = $2", [itemId, establishmentId]);
+    return res.rowCount === 1;
+  });
+}
+
+/** A published item's photo for the public menu: only the slug is set, so row level security hides drafts and other shops. */
+export async function getPublicItemPhoto(pool: Pool, slug: string, itemId: string): Promise<StoredPhoto | null> {
+  if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug) || !z.uuid().safeParse(itemId).success) return null;
+  return withDbContext(pool, { publicSlug: slug }, async (client) => {
+    const { rows } = await client.query<{ data: Buffer; media_type: ImageMediaType }>(
+      "select data, media_type from menu_item_photos where item_id = $1",
+      [itemId],
+    );
+    return rows[0] ? { data: rows[0].data, mediaType: rows[0].media_type } : null;
+  });
+}
+
+/** Any item's photo (drafts too) for the signed-in owner's own pages. */
+export async function getItemPhoto(pool: Pool, establishmentId: string, itemId: string): Promise<StoredPhoto | null> {
+  if (!z.uuid().safeParse(itemId).success) return null;
+  return withDbContext(pool, { establishmentId }, async (client) => {
+    const { rows } = await client.query<{ data: Buffer; media_type: ImageMediaType }>(
+      "select data, media_type from menu_item_photos where item_id = $1 and establishment_id = $2",
+      [itemId, establishmentId],
+    );
+    return rows[0] ? { data: rows[0].data, mediaType: rows[0].media_type } : null;
+  });
+}
+
+// ---- Reviewing imported prices in one go ----
+
+export const MAX_PRICES_PER_CONFIRM = 500;
+
+export type ConfirmPricesResult = { confirmed: number; published: number };
+
+/**
+ * The owner looked at a list of imported items and confirmed their prices
+ * together: each listed item gets the price shown to them, loses its "needs
+ * review" flag and, with `publish`, goes live. Only items still waiting for
+ * review are touched, so a stale page cannot overwrite a price set meanwhile.
+ * One statement, one transaction: all of them or none. Price changes are
+ * recorded in the audit log with `actingUserId`, as for a single item.
+ */
+export async function confirmImportedPrices(
+  pool: Pool,
+  establishmentId: string,
+  actingUserId: string,
+  entries: { itemId: string; price: string }[],
+  publish: boolean,
+): Promise<ConfirmPricesResult> {
+  if (entries.length === 0) return { confirmed: 0, published: 0 };
+  if (entries.length > MAX_PRICES_PER_CONFIRM) throw new Error("too many prices in one confirmation");
+  for (const entry of entries) {
+    z.uuid().parse(entry.itemId);
+    priceSchema.parse(entry.price);
+  }
+  return withDbContext(pool, { establishmentId, userId: actingUserId }, async (client) => {
+    const res = await client.query(
+      `update menu_items m
+       set price = v.price::numeric, price_needs_review = false,
+           status = case when $4::boolean then 'published'::menu_item_status else m.status end
+       from unnest($1::uuid[], $2::text[]) as v(id, price)
+       where m.id = v.id and m.establishment_id = $3 and m.price_needs_review`,
+      [entries.map((e) => e.itemId), entries.map((e) => e.price), establishmentId, publish],
+    );
+    const confirmed = res.rowCount ?? 0;
+    return { confirmed, published: publish ? confirmed : 0 };
   });
 }
