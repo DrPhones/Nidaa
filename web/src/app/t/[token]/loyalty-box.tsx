@@ -15,10 +15,13 @@ export function LoyaltyBox({
   token,
   slug,
   program,
+  collected,
 }: {
   token: string;
   slug: string;
   program: { stampsRequired: number; reward: string };
+  /** The order has been handed over (live from the order page): its stamp now counts. */
+  collected: boolean;
 }) {
   const [card, setCard] = useState<CardState | null>(null);
   const [state, setState] = useState<"idle" | "working" | "error" | "not_eligible">("idle");
@@ -54,7 +57,9 @@ export function LoyaltyBox({
     [slug, token],
   );
 
-  // A customer who already has a card here: link this order automatically.
+  // A customer who already has a card here: link this order automatically. Linking
+  // again is harmless, so the card is read again the moment the order is collected,
+  // when its stamp moves from "after collecting" to earned.
   useEffect(() => {
     const saved = localStorage.getItem(cardStorageKey(slug));
     if (!saved) return;
@@ -65,7 +70,7 @@ export function LoyaltyBox({
     return () => {
       cancelled = true;
     };
-  }, [link, slug]);
+  }, [link, slug, collected]);
 
   if (state === "not_eligible") return null;
   return (
@@ -78,10 +83,15 @@ export function LoyaltyBox({
         <>
           <p className="text-lg font-bold" aria-live="polite">
             {card.stamps} من {program.stampsRequired}
-            {card.pending > 0 && <span className="text-sm font-normal text-zinc-500"> (+{card.pending} بعد الاستلام)</span>}
+            {card.pending > 0 && (
+              <span className="text-sm font-normal text-zinc-500">
+                {" "}
+                (<bdi dir="ltr">+{card.pending}</bdi> بعد الاستلام)
+              </span>
+            )}
           </p>
           {card.rewardsAvailable > 0 && <p className="text-emerald-700">لك مكافأة! اعرض بطاقتك على الكاشير.</p>}
-          <a href={card.cardUrl} className="btn-link">
+          <a href={card.cardUrl} className="btn-link inline-flex min-h-11 items-center">
             عرض بطاقتي
           </a>
         </>

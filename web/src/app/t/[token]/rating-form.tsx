@@ -66,7 +66,7 @@ export function RatingForm({ token, state }: { token: string; state: RatingState
             aria-checked={stars === n}
             aria-label={`${n} من 5: ${STAR_LABELS[n - 1]}`}
             onClick={() => setStars(n)}
-            className={`text-4xl leading-none ${n <= stars ? "text-amber-400" : "text-zinc-300"}`}
+            className={`flex size-11 items-center justify-center text-4xl leading-none ${n <= stars ? "text-amber-400" : "text-zinc-300"}`}
           >
             ★
           </button>
