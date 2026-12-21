@@ -23,6 +23,7 @@ export function ActionForm<S extends ActionState>({
   confirm,
   confirmLabel = "نعم، احذف",
   result,
+  onSuccess,
 }: {
   action: (state: S, formData: FormData) => Promise<S>;
   children: ReactNode;
@@ -30,6 +31,8 @@ export function ActionForm<S extends ActionState>({
   confirm?: string;
   confirmLabel?: string;
   result?: (state: S) => ReactNode;
+  /** Runs once after each successful submit (not on render), e.g. to tell other parts of the page. */
+  onSuccess?: (state: S) => void;
 }) {
   const [awaited, formAction, pending] = useActionState<S, FormData>(
     action as (state: Awaited<S>, formData: FormData) => Promise<S>,
@@ -41,9 +44,16 @@ export function ActionForm<S extends ActionState>({
   const [asking, setAsking] = useState<FormData | null>(null);
   const returnFocus = useRef(false);
 
+  const onSuccessRef = useRef(onSuccess);
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+  });
+
   // Clear the fields after a success only; a refused form keeps what was typed.
   useEffect(() => {
-    if (state.ok) formRef.current?.reset();
+    if (!state.ok) return;
+    formRef.current?.reset();
+    onSuccessRef.current?.(state);
   }, [state]);
 
   useEffect(() => {

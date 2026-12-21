@@ -468,20 +468,20 @@ export async function createScreen(
   pool: Pool,
   establishmentId: string,
   input: { branchId: string; kind: ScreenKind; name: string },
-): Promise<{ ok: true; token: string } | { ok: false; reason: "branch_not_found" }> {
+): Promise<{ ok: true; id: string; token: string } | { ok: false; reason: "branch_not_found" }> {
   const token = randomBytes(24).toString("base64url");
   try {
-    await withDbContext(pool, { establishmentId }, (client) =>
-      client.query(
-        "insert into screens (establishment_id, branch_id, kind, name, token_hash) values ($1, $2, $3, $4, $5)",
+    const { rows } = await withDbContext(pool, { establishmentId }, (client) =>
+      client.query<{ id: string }>(
+        "insert into screens (establishment_id, branch_id, kind, name, token_hash) values ($1, $2, $3, $4, $5) returning id",
         [establishmentId, input.branchId, input.kind, input.name, hashToken(token)],
       ),
     );
+    return { ok: true, id: rows[0].id, token };
   } catch (error) {
     if (isPgError(error, "23503")) return { ok: false, reason: "branch_not_found" };
     throw error;
   }
-  return { ok: true, token };
 }
 
 export async function listScreens(pool: Pool, establishmentId: string): Promise<Screen[]> {

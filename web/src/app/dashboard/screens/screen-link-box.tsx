@@ -1,5 +1,8 @@
 import { CopyButton } from "@/components/copy-button";
 
+/** A window event (detail: the screen id) sent when a screen's link is replaced or revoked. */
+export const SCREEN_LINK_CHANGED = "screen-link-changed";
+
 /**
  * A screen's link, right after it is made: open it on the screen device by
  * scanning the code, or copy it. Only a hash is stored, so this is the one time

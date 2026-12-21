@@ -2,7 +2,7 @@
 
 import { ActionForm } from "@/components/action-form";
 import { newScreenLinkAction, revokeScreenAction } from "./actions";
-import { ScreenLinkBox } from "./screen-link-box";
+import { ScreenLinkBox, SCREEN_LINK_CHANGED } from "./screen-link-box";
 
 /**
  * «إلغاء الرابط» and «رابط جديد» for one screen in the list. The forms use
@@ -10,6 +10,8 @@ import { ScreenLinkBox } from "./screen-link-box";
  * message) takes the full width below them.
  */
 export function ScreenActions({ screenId, name }: { screenId: string; name: string }) {
+  // The link shown when this screen was created no longer works: tell that box.
+  const linkChanged = () => window.dispatchEvent(new CustomEvent(SCREEN_LINK_CHANGED, { detail: screenId }));
   return (
     <div className="flex flex-wrap items-center gap-2">
       <ActionForm
@@ -17,6 +19,7 @@ export function ScreenActions({ screenId, name }: { screenId: string; name: stri
         className="contents"
         confirm={`إلغاء رابط «${name}»؟ تتوقف الشاشة عن العمل.`}
         confirmLabel="نعم، ألغِ الرابط"
+        onSuccess={linkChanged}
       >
         <input type="hidden" name="screenId" value={screenId} />
         <button className="btn-danger min-h-11">إلغاء الرابط</button>
@@ -26,6 +29,7 @@ export function ScreenActions({ screenId, name }: { screenId: string; name: stri
         className="contents"
         confirm={`الرابط الحالي لـ«${name}» سيتوقف. إنشاء رابط جديد؟`}
         confirmLabel="نعم، رابط جديد"
+        onSuccess={linkChanged}
         result={(state) =>
           state.ok && state.link ? <ScreenLinkBox link={state.link} qrDataUrl={state.qrDataUrl} name={name} /> : null
         }

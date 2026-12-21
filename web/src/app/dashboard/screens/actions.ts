@@ -17,7 +17,7 @@ const screenSchema = z.object({
 });
 
 export type ScreenLinkState = ActionState & { link?: string; qrDataUrl?: string };
-export type CreateScreenState = ScreenLinkState & { name?: string };
+export type CreateScreenState = ScreenLinkState & { name?: string; screenId?: string };
 
 /** The screen's address and a QR code of it, so the screen device can open it by scanning. */
 async function screenLink(token: string) {
@@ -38,7 +38,7 @@ export async function createScreenAction(_: CreateScreenState, formData: FormDat
   refresh();
   if (!result.ok) return { message: "الفرع غير موجود" };
   // The link is shown once: only its hash is stored. A lost link is replaced with newScreenLinkAction.
-  return { ok: true, name: input.data.name, ...(await screenLink(result.token)) };
+  return { ok: true, name: input.data.name, screenId: result.id, ...(await screenLink(result.token)) };
 }
 
 /** A new link for a screen whose link was lost or leaked; the old link stops working. */

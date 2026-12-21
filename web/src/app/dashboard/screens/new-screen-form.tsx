@@ -1,11 +1,20 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { createScreenAction, type CreateScreenState } from "./actions";
-import { ScreenLinkBox } from "./screen-link-box";
+import { ScreenLinkBox, SCREEN_LINK_CHANGED } from "./screen-link-box";
 
 export function NewScreenForm({ branches }: { branches: { id: string; name: string }[] }) {
   const [state, action, pending] = useActionState(createScreenAction, {} as CreateScreenState);
+  // Once this screen gets a new link or is revoked in the list, the link shown here is dead: hide it.
+  const [deadFor, setDeadFor] = useState<CreateScreenState | null>(null);
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === state.screenId) setDeadFor(state);
+    };
+    window.addEventListener(SCREEN_LINK_CHANGED, onChanged);
+    return () => window.removeEventListener(SCREEN_LINK_CHANGED, onChanged);
+  }, [state]);
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4">
       <form action={action} className="flex flex-wrap items-end gap-2">
@@ -40,7 +49,7 @@ export function NewScreenForm({ branches }: { branches: { id: string; name: stri
           {state.message}
         </p>
       )}
-      {state.ok && state.link && <ScreenLinkBox link={state.link} qrDataUrl={state.qrDataUrl} name={state.name} />}
+      {state.ok && state.link && deadFor !== state && <ScreenLinkBox link={state.link} qrDataUrl={state.qrDataUrl} name={state.name} />}
     </div>
   );
 }
