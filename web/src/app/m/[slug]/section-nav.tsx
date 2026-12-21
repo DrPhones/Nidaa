@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from "react";
 /** A section counts as reached once its top is this many px from the top of the window: the page's scroll padding (5rem) plus a little slack. */
 const LINE = 96;
 
+/** What ends the hold of a pressed chip: the customer moving the page by hand, or going Back. */
+const UNPIN = ["wheel", "touchmove", "keydown", "popstate"] as const;
+
 /**
  * The menu's section chips. They stay at the top while the customer scrolls,
  * and the chip of the section on screen is marked. Without JavaScript they are
@@ -41,11 +44,12 @@ export function SectionNav({ sections, width }: { sections: { id: string; name: 
     update();
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
-    for (const type of ["wheel", "touchmove", "keydown"] as const) window.addEventListener(type, unpin, { passive: true });
+    // "popstate": Back after pressing a chip returns the page to where it was, so the pressed chip no longer holds.
+    for (const type of UNPIN) window.addEventListener(type, unpin, { passive: true });
     return () => {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
-      for (const type of ["wheel", "touchmove", "keydown"] as const) window.removeEventListener(type, unpin);
+      for (const type of UNPIN) window.removeEventListener(type, unpin);
       if (frame !== 0) cancelAnimationFrame(frame);
     };
   }, [sections]);
@@ -60,8 +64,13 @@ export function SectionNav({ sections, width }: { sections: { id: string; name: 
   }, [active]);
 
   return (
-    <nav aria-label="أقسام المنيو" className="sticky top-0 z-10 border-b border-zinc-200 bg-surface/95 backdrop-blur">
-      <div ref={listRef} className={`relative mx-auto flex ${width} gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none]`}>
+    // On a short screen (a phone held sideways) the bar scrolls away with the page: stuck, it would take a fifth of the height.
+    <nav aria-label="أقسام المنيو" className="sticky top-0 z-10 border-b border-zinc-200 bg-surface/95 backdrop-blur [@media(max-height:30rem)]:static">
+      {/* The faded edges say the row goes on: a chip cut clean at the edge reads as a broken layout. */}
+      <div
+        ref={listRef}
+        className={`relative mx-auto flex ${width} gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none] [mask-image:linear-gradient(to_right,transparent,black_1rem,black_calc(100%-1rem),transparent)]`}
+      >
         {sections.map((s) => {
           const current = s.id === active;
           return (

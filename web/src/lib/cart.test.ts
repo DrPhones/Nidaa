@@ -50,8 +50,13 @@ describe("priceCart", () => {
     expect(cart.total).toBe(5500);
   });
 
-  it("the plain item has no detail and the item's own price", () => {
-    expect(priceCart([line()], catalogue).lines[0]).toMatchObject({ detail: null, unit: 1750, total: 1750 });
+  it("an item with sizes, taken at its own price, is named as the base size", () => {
+    expect(priceCart([line()], catalogue).lines[0]).toMatchObject({ detail: "عادي", unit: 1750, total: 1750 });
+    expect(priceCart([line({ addonIds: ["shot"] })], catalogue).lines[0]).toMatchObject({ detail: "عادي، شوت إضافي" });
+  });
+
+  it("an item with no sizes and no add-ons has no detail", () => {
+    expect(priceCart([line({ itemId: "cookie" })], catalogue).lines[0]).toMatchObject({ detail: null, unit: 10, total: 10 });
   });
 
   it("drops a line whose item, size or add-on is no longer on the menu", () => {

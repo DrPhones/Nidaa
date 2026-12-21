@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense, cache, type ReactNode } from "react";
 import type { Catalogue } from "@/lib/cart";
 import { DEFAULT_MENU_STYLE, isMenuLayout, isMenuTheme, type MenuLayout, type MenuStyle } from "@/lib/menu-style";
-import { halalas } from "@/lib/cart";
+import { BASE_SIZE_NAME, halalas } from "@/lib/cart";
 import { CURRENCY, formatAmount, formatPrice } from "@/lib/price";
 import { branchAddress, listPublicBranches } from "@/server/branch-location";
 import { brandStyle, getPublicBranding } from "@/server/branding";
@@ -41,9 +41,14 @@ function AddonPrice({ price }: { price: string }) {
   );
 }
 
-/** Sold out: a muted price (not a faded card) keeps every text readable. */
+/**
+ * Sold out: a muted price (not a faded card) keeps every text readable. The
+ * price keeps to one line while it fits; in a row narrower than the price
+ * itself (very large text on a small phone) it breaks instead of pushing the
+ * page sideways.
+ */
 function Price({ item }: { item: MenuItem }) {
-  return <span className={`shrink-0 font-bold whitespace-nowrap ${item.soldOut ? "text-zinc-600" : "text-brand"}`}>{formatPrice(item.price)}</span>;
+  return <span className={`max-w-full shrink-0 font-bold ${item.soldOut ? "text-zinc-600" : "text-brand"}`}>{formatPrice(item.price)}</span>;
 }
 
 function EnglishName({ item }: { item: MenuItem }) {
@@ -59,11 +64,12 @@ function Sizes({ item }: { item: MenuItem }) {
   // Cheapest first, the order a customer compares them in.
   const sizes = item.options.filter((o) => o.kind === "size").sort((a, b) => halalas(a.price) - halalas(b.price));
   if (sizes.length === 0) return null;
+  // The item's own price is a size too: named here as in the chooser, so the price above is not a riddle.
   return (
     <ul className="flex flex-wrap gap-2 text-sm" aria-label="الأحجام">
-      {sizes.map((o) => (
+      {[{ id: "base", nameAr: BASE_SIZE_NAME, price: item.price }, ...sizes].map((o) => (
         <li key={o.id} className="rounded-full bg-zinc-100 px-3 py-0.5 text-zinc-800">
-          {o.nameAr} <bdi className="font-semibold whitespace-nowrap">{formatPrice(o.price)}</bdi>
+          {o.nameAr} <bdi className="font-semibold">{formatPrice(o.price)}</bdi>
         </li>
       ))}
     </ul>
@@ -113,17 +119,18 @@ function Photo({ item, slug, width, height, className }: { item: MenuItem; slug:
   );
 }
 
-type ItemProps = { item: MenuItem; slug: string };
+/** `photos`: at least one item on this menu has a photo. */
+type ItemProps = { item: MenuItem; slug: string; photos: boolean };
 
 // ---- Layout: cards ----
 
 function CardItem({ item, slug }: ItemProps) {
   return (
     <li className="flex gap-3 rounded-2xl border border-zinc-200 bg-surface p-3 shadow-sm">
-      {item.photoVersion !== null && <Photo item={item} slug={slug} width={112} height={112} className="h-24 w-24 shrink-0 rounded-xl sm:h-28 sm:w-28" />}
+      {item.photoVersion !== null && <Photo item={item} slug={slug} width={112} height={112} className="h-20 w-20 shrink-0 rounded-xl min-[360px]:h-24 min-[360px]:w-24 sm:h-28 sm:w-28" />}
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="flex items-start justify-between gap-3">
-          <h3 className="flex min-w-0 flex-col">
+        <div className="flex flex-wrap items-start justify-between gap-x-3">
+          <h3 className="flex min-w-14 flex-1 flex-col">
             <span className="font-semibold text-zinc-900">{item.nameAr}</span>
             <EnglishName item={item} />
           </h3>
@@ -133,7 +140,7 @@ function CardItem({ item, slug }: ItemProps) {
         <Sizes item={item} />
         <Addons item={item} />
         <div className="mt-auto flex items-end justify-between gap-2">
-          <div className="pb-1">
+          <div className="min-w-0 pb-1">
             <Notes item={item} />
           </div>
           {!item.soldOut && <AddToCart itemId={item.id} name={item.nameAr} />}
@@ -150,10 +157,10 @@ function ListItem({ item, slug }: ItemProps) {
     <li className="flex items-start gap-3 border-b border-dashed border-zinc-300 py-4 last:border-b-0">
       {item.photoVersion !== null && <Photo item={item} slug={slug} width={64} height={64} className="h-16 w-16 shrink-0 rounded-lg" />}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex items-baseline gap-2">
-          <h3 className="font-semibold text-zinc-900">{item.nameAr}</h3>
-          {/* The dotted leader of a printed menu, between the name and its price. */}
-          <span aria-hidden="true" className="min-w-4 flex-1 -translate-y-1 border-b border-dotted border-zinc-400" />
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <h3 className="max-w-full font-semibold text-zinc-900">{item.nameAr}</h3>
+          {/* The dotted leader of a printed menu, between the name and its price. With no room it gives way and the price drops a line. */}
+          <span aria-hidden="true" className="flex-1 -translate-y-1 border-b border-dotted border-zinc-400" />
           <Price item={item} />
         </div>
         <EnglishName item={item} />
@@ -174,14 +181,15 @@ function ListItem({ item, slug }: ItemProps) {
 
 // ---- Layout: photo grid ----
 
-function PhotoItem({ item, slug }: ItemProps) {
+function PhotoItem({ item, slug, photos }: ItemProps) {
   return (
     <li className="flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-surface shadow-sm">
       {item.photoVersion !== null ? (
         <Photo item={item} slug={slug} width={720} height={540} className="aspect-4/3 w-full" />
       ) : (
-        // No photo yet: a short band in the shop's colour with the item's first letter, so the page is not a wall of letters.
-        <div aria-hidden="true" className="flex h-16 w-full items-center justify-center bg-brand/10 text-2xl font-bold text-brand">
+        // No photo yet: the item's first letter on the shop's colour. On a menu that has photos it takes a photo's
+        // shape, so the grid stays even; on a menu with none it is a short band, so the page is not a wall of letters.
+        <div aria-hidden="true" className={`flex w-full items-center justify-center bg-brand/10 text-2xl font-bold text-brand ${photos ? "aspect-4/3" : "h-16"}`}>
           {[...item.nameAr.trim()][0]}
         </div>
       )}
@@ -204,7 +212,7 @@ function PhotoItem({ item, slug }: ItemProps) {
 }
 
 const LAYOUTS: Record<MenuLayout, { Item: (props: ItemProps) => ReactNode; list: string; width: string; heading: string }> = {
-  cards: { Item: CardItem, list: "grid gap-3 md:grid-cols-2", width: "max-w-3xl", heading: "" },
+  cards: { Item: CardItem, list: "grid grid-cols-1 gap-3 md:grid-cols-2", width: "max-w-3xl", heading: "" },
   list: { Item: ListItem, list: "flex flex-col rounded-2xl border border-zinc-200 bg-surface px-4", width: "max-w-2xl", heading: "justify-center" },
   // One column on the narrowest phones: two would not leave room for the quantity buttons.
   photos: { Item: PhotoItem, list: "grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 md:grid-cols-3", width: "max-w-4xl", heading: "" },
@@ -290,6 +298,7 @@ async function PublicMenu({ params, searchParams }: { params: Promise<{ slug: st
   if (!menu) notFound();
   const { style, preview } = chosenStyle(branding?.menuStyle ?? DEFAULT_MENU_STYLE, search);
   const { Item, list, width, heading } = LAYOUTS[style.layout];
+  const photos = menu.sections.some((section) => section.items.some((item) => item.photoVersion !== null));
   // Only branches the owner gave a place for: a name alone tells the customer nothing new.
   const places = branches.map((branch) => ({ ...branch, address: branchAddress(branch) })).filter((branch) => branch.address !== null || branch.mapsUrl !== null);
   // What the cart may hold: the items that can be ordered now, with today's prices.
@@ -340,7 +349,7 @@ async function PublicMenu({ params, searchParams }: { params: Promise<{ slug: st
                 </div>
                 <ul className={list}>
                   {section.items.map((item) => (
-                    <Item key={item.id} item={item} slug={slug} />
+                    <Item key={item.id} item={item} slug={slug} photos={photos} />
                   ))}
                 </ul>
               </section>

@@ -13,6 +13,8 @@ import { formatAmount } from "./price";
 
 export const MAX_CART_LINES = 50;
 export const MAX_LINE_QUANTITY = 99;
+/** What the item's own price is called when the item also has sizes. */
+export const BASE_SIZE_NAME = "عادي";
 
 /** One choice in the cart: an item, at most one size, any add-ons, and how many. */
 export type CartLine = { itemId: string; sizeId: string | null; addonIds: string[]; quantity: number };
@@ -103,7 +105,9 @@ export function priceCart(lines: CartLine[], catalogue: Catalogue): PricedCart {
     if (addons.some((option) => option === undefined)) continue;
     const chosen = addons as CatalogueOption[];
     const unit = halalas(size ? size.price : item.price) + chosen.reduce((sum, option) => sum + halalas(option.price), 0);
-    const words = [size?.name, ...chosen.map((option) => option.name)].filter((word): word is string => Boolean(word));
+    // An item that has sizes always names one: its own price is the base size, as on the menu and in the chooser.
+    const sizeName = size?.name ?? (item.sizes.length > 0 ? BASE_SIZE_NAME : null);
+    const words = [sizeName, ...chosen.map((option) => option.name)].filter((word): word is string => Boolean(word));
     priced.push({ ...line, key: lineKey(line), name: item.name, detail: words.length > 0 ? words.join("، ") : null, unit, total: unit * line.quantity });
   }
   return {

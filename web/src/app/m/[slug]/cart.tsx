@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
+  BASE_SIZE_NAME,
   MAX_LINE_QUANTITY,
   addLine,
   formatHalalas,
@@ -183,14 +184,18 @@ function Sheet({ open, onClose, labelledBy, children }: { open: boolean; onClose
       }}
       className="mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-lg overflow-hidden rounded-t-3xl bg-surface p-0 text-zinc-900 shadow-2xl backdrop:bg-black/50 sm:my-auto sm:rounded-3xl"
     >
-      {open && <div className="flex max-h-[85dvh] flex-col">{children}</div>}
+      {/*
+        The sheet scrolls as one piece. A list with its own small scroll window under a fixed footer was squeezed to
+        one row on a phone held sideways, and to nothing at very large text.
+      */}
+      {open && <div className="flex max-h-[85dvh] flex-col overflow-y-auto overscroll-contain">{children}</div>}
     </dialog>
   );
 }
 
 function SheetHeader({ id, title, onClose }: { id: string; title: string; onClose: () => void }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-2">
+    <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-zinc-200 bg-surface px-4 py-2">
       <h2 id={id} className="text-lg font-bold">
         {title}
       </h2>
@@ -215,7 +220,8 @@ function Chooser({ itemId, titleId, onDone }: { itemId: string; titleId: string;
   // The item's own price first, then the sizes from the cheapest: the order a customer compares them in.
   const sizes = [...item.sizes].sort((a, b) => halalas(a.price) - halalas(b.price));
   const unit = halalas(size ? size.price : item.price) + item.addons.filter((o) => addonIds.includes(o.id)).reduce((sum, o) => sum + halalas(o.price), 0);
-  const choice = "flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-zinc-200 px-3 has-checked:border-brand has-checked:bg-brand/5";
+  // The price folds under the name when the two do not fit on one line (very large text).
+  const choice = "flex min-h-12 cursor-pointer flex-wrap items-center gap-x-3 rounded-xl border border-zinc-200 px-3 py-1 has-checked:border-brand has-checked:bg-brand/5";
 
   return (
     <form
@@ -231,7 +237,7 @@ function Chooser({ itemId, titleId, onDone }: { itemId: string; titleId: string;
         {item.sizes.length > 0 && (
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 font-semibold">الحجم</legend>
-            {[{ id: null, name: "عادي", price: item.price }, ...sizes].map((option) => (
+            {[{ id: null, name: BASE_SIZE_NAME, price: item.price }, ...sizes].map((option) => (
               <label key={option.id ?? "base"} className={choice}>
                 <input type="radio" name="size" className="h-5 w-5 accent-brand" checked={sizeId === option.id} onChange={() => setSizeId(option.id)} />
                 <span className="flex-1">{option.name}</span>
@@ -260,7 +266,7 @@ function Chooser({ itemId, titleId, onDone }: { itemId: string; titleId: string;
           </fieldset>
         )}
       </div>
-      <div className="flex items-center gap-3 border-t border-zinc-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="flex flex-wrap items-center gap-3 border-t border-zinc-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <Stepper quantity={quantity} name={item.name} min={1} onChange={setQuantity} />
         <button className="flex min-h-12 flex-1 flex-col rounded-lg bg-brand px-4 py-2.5 font-semibold text-on-brand hover:bg-brand-dark items-center justify-center gap-x-3 leading-tight sm:flex-row sm:justify-between">
           <span className="whitespace-nowrap">أضف إلى السلة</span>
@@ -279,7 +285,7 @@ function CartSheet({ titleId, onClose, onClear }: { titleId: string; onClose: ()
   return (
     <>
       <SheetHeader id={titleId} title="السلة" onClose={onClose} />
-      <ul className="flex min-h-0 flex-col divide-y divide-zinc-200 overflow-y-auto overscroll-contain px-4">
+      <ul className="flex shrink-0 flex-col divide-y divide-zinc-200 px-4">
         {cart.lines.map((line) => (
           <li key={line.key} className="flex items-center gap-3 py-3">
             <div className="flex min-w-0 flex-1 flex-col">
@@ -291,11 +297,12 @@ function CartSheet({ titleId, onClose, onClear }: { titleId: string; onClose: ()
           </li>
         ))}
       </ul>
-      <div className="flex flex-col gap-3 border-t border-zinc-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <p className="flex items-baseline justify-between text-lg font-bold">
-          <span>الإجمالي</span>
-          <bdi className="whitespace-nowrap">{money(cart.total)}</bdi>
-        </p>
+      {/* The total stays in view at the bottom of the sheet while a long cart scrolls above it. */}
+      <p className="sticky bottom-0 flex shrink-0 flex-wrap items-baseline justify-between gap-x-3 border-t border-zinc-200 bg-surface px-4 py-3 text-lg font-bold">
+        <span>الإجمالي</span>
+        <bdi className="whitespace-nowrap">{money(cart.total)}</bdi>
+      </p>
+      <div className="flex shrink-0 flex-col gap-3 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <p className="rounded-xl bg-zinc-100 px-3 py-2 text-sm leading-relaxed text-zinc-800">
           السلة ليست طلباً: اعرضها على الكاشير ليسجّل طلبك. الطلب والدفع عند الكاشير، والسعر النهائي هو ما يظهر في الفاتورة.
         </p>
@@ -365,13 +372,13 @@ export function CartProvider({ slug, catalogue, children }: { slug: string; cata
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="mx-auto flex min-h-14 w-full max-w-lg items-center justify-between gap-3 rounded-2xl bg-brand px-5 font-semibold text-on-brand shadow-xl hover:bg-brand-dark"
+              className="mx-auto flex min-h-14 w-full max-w-lg flex-wrap items-center justify-between gap-x-3 rounded-2xl bg-brand px-5 py-1.5 font-semibold text-on-brand shadow-xl hover:bg-brand-dark"
             >
-              <span className="flex items-center gap-2">
+              <span className="flex min-w-0 items-center gap-2">
                 <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-on-brand px-2 text-sm font-bold text-brand tabular-nums">{cart.count}</span>
-                <span className="flex flex-col items-start leading-tight">
-                  <span>عرض السلة</span>
-                  <span className="text-xs font-normal">تعرضها على الكاشير</span>
+                <span className="flex min-w-0 flex-col items-start text-start leading-tight">
+                  <span className="whitespace-nowrap">عرض السلة</span>
+                  <span className="text-xs font-normal">اعرضها على الكاشير</span>
                 </span>
               </span>
               <bdi className="whitespace-nowrap">{money(cart.total)}</bdi>
