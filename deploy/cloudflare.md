@@ -11,13 +11,14 @@
 | --- | --- |
 | مشروع Supabase `nidaa` (فرانكفورت، المجاني) | تم |
 | الأدوار `nidaa_owner` و`nidaa_app` و`nidaa_worker` (بلا superuser ولا BYPASSRLS) ومهلاتها | تم |
-| الترحيلات الـ 13 (بدور `nidaa_owner`، المجاميع مطابقة لـ `migrate.ts`) | تم |
+| الترحيلات الـ 15 (بدور `nidaa_owner`، المجاميع مطابقة لـ `migrate.ts`؛ 0014 و0015 طُبّقتا 2026-12-21 قبل نشر الكود الذي يحتاجهما) | تم |
 | إغلاق مخطط `public` عن `anon` و`authenticated` (واجهة Supabase التلقائية لا ترى الجداول) | تم |
 | إعدادا Hyperdrive `nidaa-app` و`nidaa-worker` (التخزين المؤقت معطّل) ومعرّفاهما في `wrangler.jsonc` | تم |
 | الأسرار `AUTH_SECRET` و`WEBHOOK_SECRET_KEY` و`VAPID_PRIVATE_KEY` في Worker `nidaa-web` | تم |
 | خطة Workers Paid (5$ شهرياً) | مفعّلة (تحققت من اشتراكات الحساب عبر API) |
 | `RESEND_API_KEY` (دخول المالك بالبريد) | تم: النطاق `demeure.vip` موثّق في Resend (منطقة eu-west-1، تتبّع الفتح والنقر معطّل)، وسجلات DKIM وSPF وMX وDMARC (`p=none`) في Cloudflare، والمفتاح في الـ Worker مفتاح إرسال فقط مقيّد بالنطاق |
 | النطاق `app.demeure.vip` | مربوط بـ Worker `nidaa-web` (Custom Domain، الشهادة تلقائية من Cloudflare) |
+| Web Analytics على `app.demeure.vip` | معطّل بقاعدة إعداد (Configuration Rule `app_disable_rum`، `disable_rum`) محصورة بهذا النطاق الفرعي: سياسة CSP تمنع سكربته، وصفحة الخصوصية لا تذكره. باقي نطاق `demeure.vip` على حاله |
 | أمر النشر نفسه | تم عبر Workers Builds من GitHub: أول نشر ناجح 2026-12-20 23:26 UTC (commit `8f5c441`)، و`app.demeure.vip` يعمل. كل push لفرع الإنتاج يُنشر تلقائياً |
 
 ### النشر من GitHub عبر Workers Builds (الطريقة المعتمدة)
