@@ -20,13 +20,25 @@ const STATUS: Record<TicketStatus, { label: string; className: string }> = {
   cancelled: { label: "ملغي", className: "bg-zinc-100 text-zinc-500 line-through" },
 };
 
-function Transition({ ticket, to, label, primary }: { ticket: Ticket; to: string; label: string; primary?: boolean }) {
+function Transition({
+  ticket,
+  to,
+  label,
+  primary,
+  confirm,
+}: {
+  ticket: Ticket;
+  to: string;
+  label: string;
+  primary?: boolean;
+  confirm?: string;
+}) {
   return (
-    <ActionForm action={ticketTransitionAction} className="flex flex-col gap-1">
+    <ActionForm action={ticketTransitionAction} className="flex flex-col gap-1" confirm={confirm} confirmLabel="نعم، ألغِ الطلب">
       <input type="hidden" name="ticketId" value={ticket.id} />
       <input type="hidden" name="branchId" value={ticket.branchId} />
       <input type="hidden" name="to" value={to} />
-      <button className={primary ? "btn-primary px-3 py-1.5 text-sm" : "btn-secondary px-3 py-1.5 text-sm"}>{label}</button>
+      <button className={`${primary ? "btn-primary" : "btn-secondary"} min-h-11 px-3 py-2 text-sm`}>{label}</button>
     </ActionForm>
   );
 }
@@ -51,7 +63,7 @@ async function Tickets({ searchParams }: { searchParams: Promise<{ branch?: stri
               <Link
                 key={b.id}
                 href={`/dashboard/tickets?branch=${b.id}`}
-                className={`rounded-full border px-3 py-1 text-sm ${b.id === current.id ? "border-brand bg-brand text-white" : "border-zinc-300"}`}
+                className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm ${b.id === current.id ? "border-brand bg-brand text-white" : "border-zinc-300"}`}
               >
                 {b.name}
               </Link>
@@ -86,10 +98,10 @@ async function Tickets({ searchParams }: { searchParams: Promise<{ branch?: stri
               {t.status === "waiting" && <Transition ticket={t} to="ready" label="جاهز" primary />}
               {(t.status === "ready" || t.status === "seen") && <Transition ticket={t} to="handed_over" label="تم التسليم" primary />}
               {(t.status === "waiting" || t.status === "ready" || t.status === "seen") && (
-                <Transition ticket={t} to="cancelled" label="إلغاء" />
+                <Transition ticket={t} to="cancelled" label="إلغاء" confirm={`إلغاء طلب ${t.number}؟`} />
               )}
               {t.status !== "handed_over" && t.status !== "cancelled" && (
-                <a href={`/t/${t.publicToken}`} target="_blank" className="btn-link self-center">
+                <a href={`/t/${t.publicToken}`} target="_blank" className="btn-link inline-flex min-h-11 items-center">
                   صفحة العميل
                 </a>
               )}
@@ -105,7 +117,7 @@ async function Tickets({ searchParams }: { searchParams: Promise<{ branch?: stri
 export default function TicketsPage({ searchParams }: PageProps<"/dashboard/tickets">) {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 p-6">
-      <Link href="/dashboard" className="btn-link self-start">
+      <Link href="/dashboard" className="btn-link inline-flex min-h-11 items-center self-start">
         → لوحة التحكم
       </Link>
       <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>

@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import type { ActionState } from "@/components/action-form";
+import { integerField } from "@/lib/digits";
 import { requireActive, requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { cardCodeSchema, findCardByCode, programSchema, redeemReward, saveProgram, type StaffCard } from "@/server/loyalty";
@@ -23,7 +24,8 @@ export type LookupState = ActionState & { card?: StaffCard };
 
 export async function lookupCardAction(_: LookupState, formData: FormData): Promise<LookupState> {
   const auth = await requireActive();
-  const code = cardCodeSchema.safeParse(formData.get("code") ?? "");
+  // Digits typed on an Arabic keyboard («٢٣٤٥») and spaces are accepted.
+  const code = cardCodeSchema.safeParse(integerField(formData.get("code")) ?? "");
   if (!code.success) return { message: code.error.issues[0]?.message ?? "رمز غير صحيح" };
   const card = await findCardByCode(getPool(), auth.active.establishmentId, code.data);
   return card ? { ok: true, card } : { message: "لا توجد بطاقة بهذا الرمز" };

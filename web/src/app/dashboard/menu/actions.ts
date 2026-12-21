@@ -6,6 +6,8 @@ import type { ActionState } from "@/components/action-form";
 import { requireOwner } from "@/server/dal";
 import { ClaudeMenuExtractor } from "@/server/claude-menu-extractor";
 import { getPool } from "@/server/db/pool";
+import { ITEMS, SECTIONS, arabicCount, arabicNoun } from "@/lib/arabic-count";
+import { decimalField, integerField } from "@/lib/digits";
 import {
   MAX_IMAGE_BYTES,
   MAX_IMAGES,
@@ -27,6 +29,7 @@ import {
   deleteSection,
   itemInputSchema,
   optionInputSchema,
+  publishAllDrafts,
   sectionInputSchema,
   setItemPublished,
   setItemSoldOut,
@@ -47,8 +50,9 @@ function readItem(formData: FormData) {
     nameEn: formData.get("nameEn"),
     descriptionAr: formData.get("descriptionAr"),
     descriptionEn: formData.get("descriptionEn"),
-    price: formData.get("price"),
-    calories: formData.get("calories") ?? "",
+    // Typed on an Arabic keyboard: «١٨» or «٢٥٫٥٠» become 18 and 25.50 before validation.
+    price: decimalField(formData.get("price")),
+    calories: integerField(formData.get("calories")) ?? "",
     allergens: formData.getAll("allergens"),
   });
 }
@@ -124,7 +128,7 @@ export async function addOptionAction(_: ActionState, formData: FormData): Promi
     kind: formData.get("kind"),
     nameAr: formData.get("nameAr"),
     nameEn: formData.get("nameEn") ?? "",
-    price: formData.get("price"),
+    price: decimalField(formData.get("price")),
   });
   if (!input.success) return { message: firstError(input.error) };
   const result = await addOption(getPool(), auth.active.establishmentId, input.data);
@@ -156,6 +160,20 @@ export async function togglePublishedAction(_: ActionState, formData: FormData):
   return { message: result.reason === "price_needs_review" ? "راجع السعر واحفظ الصنف قبل نشره" : "الصنف غير موجود" };
 }
 
+/** Publishes every draft whose price does not need review; those stay drafts. */
+export async function publishAllAction(): Promise<ActionState> {
+  const auth = await requireOwner();
+  const result = await publishAllDrafts(getPool(), auth.active.establishmentId);
+  refresh();
+  if (result.published === 0 && result.leftNeedingReview === 0) return { ok: true, message: "لا مسودات للنشر." };
+  const published = result.published > 0 ? `نُشر ${arabicCount(result.published, ITEMS)}. ` : "";
+  const left =
+    result.leftNeedingReview > 0
+      ? `بقي في المسودات ${arabicCount(result.leftNeedingReview, ITEMS)} بسعر يحتاج مراجعتك: افتح «تعديل» واحفظ السعر ثم انشر.`
+      : "";
+  return { ok: true, message: `${published}${left}`.trim() };
+}
+
 export async function toggleSoldOutAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
   const id = idSchema.safeParse(formData.get("itemId"));
@@ -163,6 +181,13 @@ export async function toggleSoldOutAction(_: ActionState, formData: FormData): P
   const ok = await setItemSoldOut(getPool(), auth.active.establishmentId, id.data, formData.get("soldOut") === "1");
   refresh();
   return ok ? { ok: true } : { message: "الصنف غير موجود" };
+}
+
+/** «في قسم واحد»، «في قسمين»، «في 3 أقسام» (after «في»). */
+function inSections(n: number): string {
+  if (n === 1) return "قسم واحد";
+  if (n === 2) return "قسمين";
+  return `${n} ${arabicNoun(n, SECTIONS)}`;
 }
 
 const IMPORT_MESSAGES: Record<string, string> = {
@@ -211,6 +236,6 @@ export async function importMenuAction(_: ActionState, formData: FormData): Prom
   if (!result.ok) return { message: IMPORT_MESSAGES[result.reason] };
   return {
     ok: true,
-    message: `أُضيف ${result.items} صنفاً في ${result.sections} قسم كمسودات. راجع الأسعار ثم انشر.`,
+    message: `أُضيف ${arabicCount(result.items, ITEMS)} كمسودات في ${inSections(result.sections)}. راجع الأسعار ثم انشر.`,
   };
 }

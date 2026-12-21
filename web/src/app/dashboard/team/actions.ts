@@ -5,9 +5,12 @@ import { z } from "zod";
 import type { ActionState } from "@/components/action-form";
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
+import { appUrl } from "@/server/http";
 import { addBranch, addStaff, branchInputSchema, MAX_BRANCHES, MAX_MEMBERS, removeStaff, staffInputSchema, updateBranch } from "@/server/staff";
 
-export async function addStaffAction(_: ActionState, formData: FormData): Promise<ActionState> {
+export type AddStaffState = ActionState & { loginUrl?: string; email?: string };
+
+export async function addStaffAction(_: AddStaffState, formData: FormData): Promise<AddStaffState> {
   const auth = await requireOwner();
   const input = staffInputSchema.safeParse({
     email: formData.get("email"),
@@ -17,7 +20,15 @@ export async function addStaffAction(_: ActionState, formData: FormData): Promis
   if (!input.success) return { message: input.error.issues[0]?.message ?? "بيانات غير صحيحة" };
   const result = await addStaff(getPool(), auth.active.establishmentId, input.data, auth.userId);
   refresh();
-  if (result.ok) return { ok: true, message: `أُضيف ${input.data.email}. يدخل برمز يصله على هذا البريد.` };
+  if (result.ok) {
+    return {
+      ok: true,
+      message: `أُضيف ${input.data.email}.`,
+      // What to tell the new member: where to sign in, with this same email.
+      loginUrl: `${appUrl()}/login`,
+      email: input.data.email,
+    };
+  }
   const messages = {
     already_member: "هذا البريد عضو في المنشأة مسبقاً",
     branch_not_found: "الفرع غير موجود",
@@ -56,6 +67,7 @@ export async function saveBranchAction(_: ActionState, formData: FormData): Prom
     bad_timezone: "المنطقة الزمنية غير معروفة",
     too_many: `الحد ${MAX_BRANCHES} فرعاً`,
     not_found: "الفرع غير موجود",
+    duplicate_name: "يوجد فرع بهذا الاسم. اختر اسماً مختلفاً.",
   } as const;
   return { message: messages[result.reason] };
 }

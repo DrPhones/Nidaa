@@ -16,19 +16,19 @@ export function NewTicketForm({ branchId }: { branchId: string }) {
             required
             dir="ltr"
             maxLength={10}
-            pattern="[A-Za-z0-9\-]{1,10}"
             inputMode="numeric"
+            defaultValue={state.typed?.number}
             className="input w-28 text-center text-xl font-bold"
             autoFocus
           />
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">اسم العميل (اختياري)</span>
-          <input name="customerName" maxLength={60} className="input w-44" />
+          <input name="customerName" maxLength={60} defaultValue={state.typed?.customerName} className="input w-44" />
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">ملاحظة (اختياري)</span>
-          <input name="note" maxLength={200} className="input w-56" />
+          <input name="note" maxLength={200} defaultValue={state.typed?.note} className="input w-56" />
         </label>
         <button disabled={pending} className="btn-primary">
           {pending ? "…" : "طلب جديد"}
@@ -46,7 +46,7 @@ export function NewTicketForm({ branchId }: { branchId: string }) {
           <div className="flex flex-col gap-1">
             <span className="text-lg font-bold">طلب {state.number}</span>
             <span className="text-sm text-zinc-600">يمسح العميل الرمز ليتابع طلبه ويصله التنبيه.</span>
-            <a href={state.link} target="_blank" className="btn-link" dir="ltr">
+            <a href={state.link} target="_blank" className="btn-link inline-block break-all py-3" dir="ltr">
               {state.link}
             </a>
           </div>

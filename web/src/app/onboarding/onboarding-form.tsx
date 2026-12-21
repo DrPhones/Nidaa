@@ -15,26 +15,43 @@ export function OnboardingForm() {
     <form action={action} className="flex flex-col gap-4">
       <label className="flex flex-col gap-2">
         <span className="text-sm font-medium">اسم المنشأة</span>
-        <input name="name" required maxLength={120} className="input" placeholder="مطعم نور محل" />
+        <input
+          name="name"
+          required
+          maxLength={120}
+          defaultValue={state.values?.name}
+          className="input"
+          placeholder="مقهى الورد"
+        />
         <FieldError errors={state.fieldErrors?.name} />
       </label>
       <label className="flex flex-col gap-2">
         <span className="text-sm font-medium">رابط المنيو</span>
-        <span className="text-xs text-zinc-500">حروف إنجليزية صغيرة وأرقام وشرطة، مثل nour-mahal</span>
+        <span className="text-sm text-zinc-600">حروف إنجليزية صغيرة وأرقام وشرطة بلا مسافات، مثل ward-cafe</span>
         <input
           name="slug"
           required
           dir="ltr"
-          pattern="[a-z0-9][a-z0-9\-]{2,39}"
           maxLength={40}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          defaultValue={state.values?.slug}
           className="input"
-          placeholder="nour-mahal"
+          placeholder="ward-cafe"
         />
         <FieldError errors={state.fieldErrors?.slug} />
       </label>
       <label className="flex flex-col gap-2">
         <span className="text-sm font-medium">اسم الفرع الأول</span>
-        <input name="branchName" required maxLength={120} className="input" placeholder="فرع النهضة" />
+        <input
+          name="branchName"
+          required
+          maxLength={120}
+          defaultValue={state.values?.branchName}
+          className="input"
+          placeholder="فرع النهضة"
+        />
         <FieldError errors={state.fieldErrors?.branchName} />
       </label>
       <button disabled={pending} className="btn-primary">

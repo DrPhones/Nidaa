@@ -307,7 +307,7 @@ export default function Home() {
                 >
                   <MarketingIcon name="chat" className="size-5" />
                   راسلنا على واتساب
-                  <span dir="ltr" className="font-normal text-white/85">
+                  <span dir="ltr" className="font-normal text-white/90">
                     {contact.whatsappDisplay}
                   </span>
                 </a>
@@ -334,28 +334,28 @@ export default function Home() {
                   href={whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center hover:text-brand"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-brand"
                 >
                   واتساب
                 </a>
               </li>
               <li>
-                <a href={`mailto:${contact.email}`} className="inline-flex min-h-11 items-center hover:text-brand">
+                <a href={`mailto:${contact.email}`} className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-brand">
                   البريد
                 </a>
               </li>
               <li>
-                <Link href="/privacy" className="inline-flex min-h-11 items-center hover:text-brand">
+                <Link href="/privacy" className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-brand">
                   الخصوصية
                 </Link>
               </li>
               <li>
-                <a href="/api/v1/openapi.json" className="inline-flex min-h-11 items-center hover:text-brand">
+                <a href="/api/v1/openapi.json" className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-brand">
                   للمطورين
                 </a>
               </li>
               <li>
-                <Link href="/login" className="inline-flex min-h-11 items-center hover:text-brand">
+                <Link href="/login" className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-brand">
                   دخول
                 </Link>
               </li>

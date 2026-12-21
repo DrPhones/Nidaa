@@ -131,4 +131,32 @@ describe("branches", () => {
     const other = await newShop();
     expect(await updateBranch(app, other.establishmentId, added.id, input("سرقة"))).toEqual({ ok: false, reason: "not_found" });
   });
+
+  it("refuses a second branch with the same name, ignoring case and extra spaces", async () => {
+    const shop = await newShop();
+    const input = (name: string) => branchInputSchema.parse({ name, timezone: "Asia/Riyadh", dayStartsAt: "04:00" });
+
+    const olaya = await addBranch(app, shop.establishmentId, input("فرع العليا"));
+    if (!olaya.ok) throw new Error(olaya.reason);
+    expect(await addBranch(app, shop.establishmentId, input("  فرع   العليا "))).toEqual({ ok: false, reason: "duplicate_name" });
+    expect(await addBranch(app, shop.establishmentId, input("الرئيسي"))).toEqual({ ok: false, reason: "duplicate_name" });
+    const mall = await addBranch(app, shop.establishmentId, input("Riyadh Park"));
+    if (!mall.ok) throw new Error(mall.reason);
+    expect(await addBranch(app, shop.establishmentId, input("riyadh  PARK"))).toEqual({ ok: false, reason: "duplicate_name" });
+
+    // Renaming onto another branch's name is refused; saving a branch under its own name is fine.
+    expect(await updateBranch(app, shop.establishmentId, mall.id, input("فرع العليا"))).toEqual({ ok: false, reason: "duplicate_name" });
+    expect(await updateBranch(app, shop.establishmentId, olaya.id, input("فرع العليا"))).toEqual({ ok: true, id: olaya.id });
+
+    // Two adds with the same name at the same time: one wins.
+    const both = await Promise.all([
+      addBranch(app, shop.establishmentId, input("النرجس")),
+      addBranch(app, shop.establishmentId, input("النرجس")),
+    ]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+
+    // Another establishment may use the same name.
+    const other = await newShop();
+    expect((await addBranch(app, other.establishmentId, input("فرع العليا"))).ok).toBe(true);
+  });
 });

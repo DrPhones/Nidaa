@@ -1,11 +1,13 @@
 "use server";
 
+import QRCode from "qrcode";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { ActionState } from "@/components/action-form";
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { appUrl } from "@/server/http";
+import { newScreenLink } from "@/server/screen-links";
 import { createScreen, revokeScreen } from "@/server/tickets";
 
 const screenSchema = z.object({
@@ -14,7 +16,15 @@ const screenSchema = z.object({
   name: z.string().trim().min(1, "اكتب اسماً للشاشة").max(60),
 });
 
-export type CreateScreenState = ActionState & { link?: string };
+export type ScreenLinkState = ActionState & { link?: string; qrDataUrl?: string };
+export type CreateScreenState = ScreenLinkState & { name?: string };
+
+/** The screen's address and a QR code of it, so the screen device can open it by scanning. */
+async function screenLink(token: string) {
+  const link = `${appUrl()}/s/${token}`;
+  const qrDataUrl = await QRCode.toDataURL(link, { margin: 1, width: 320, errorCorrectionLevel: "M" });
+  return { link, qrDataUrl };
+}
 
 export async function createScreenAction(_: CreateScreenState, formData: FormData): Promise<CreateScreenState> {
   const auth = await requireOwner();
@@ -27,8 +37,18 @@ export async function createScreenAction(_: CreateScreenState, formData: FormDat
   const result = await createScreen(getPool(), auth.active.establishmentId, input.data);
   refresh();
   if (!result.ok) return { message: "الفرع غير موجود" };
-  // The link is shown once: only its hash is stored.
-  return { ok: true, link: `${appUrl()}/s/${result.token}` };
+  // The link is shown once: only its hash is stored. A lost link is replaced with newScreenLinkAction.
+  return { ok: true, name: input.data.name, ...(await screenLink(result.token)) };
+}
+
+/** A new link for a screen whose link was lost or leaked; the old link stops working. */
+export async function newScreenLinkAction(_: ScreenLinkState, formData: FormData): Promise<ScreenLinkState> {
+  const auth = await requireOwner();
+  const id = z.uuid().safeParse(formData.get("screenId"));
+  if (!id.success) return { message: "شاشة غير معروفة" };
+  const result = await newScreenLink(getPool(), auth.active.establishmentId, id.data);
+  if (!result.ok) return { message: "الشاشة غير موجودة" };
+  return { ok: true, message: "الرابط القديم توقف. افتح الرابط الجديد على جهاز الشاشة.", ...(await screenLink(result.token)) };
 }
 
 export async function revokeScreenAction(_: ActionState, formData: FormData): Promise<ActionState> {

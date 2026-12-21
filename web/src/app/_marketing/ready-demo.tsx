@@ -93,7 +93,7 @@ export function ReadyDemo() {
             actionRef.current?.focus();
           }}
         />
-        <figcaption className="text-sm text-zinc-500">جوال العميل · مثال</figcaption>
+        <figcaption className="text-sm text-zinc-600">جوال العميل · مثال</figcaption>
       </figure>
 
       <p aria-live="polite" className="sr-only">

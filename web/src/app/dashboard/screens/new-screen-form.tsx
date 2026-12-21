@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { createScreenAction, type CreateScreenState } from "./actions";
+import { ScreenLinkBox } from "./screen-link-box";
 
 export function NewScreenForm({ branches }: { branches: { id: string; name: string }[] }) {
   const [state, action, pending] = useActionState(createScreenAction, {} as CreateScreenState);
@@ -39,14 +40,7 @@ export function NewScreenForm({ branches }: { branches: { id: string; name: stri
           {state.message}
         </p>
       )}
-      {state.ok && state.link && (
-        <div className="flex flex-col gap-1 rounded-lg bg-amber-50 p-3 text-sm">
-          <span className="font-medium">افتح هذا الرابط على جهاز الشاشة. يظهر مرة واحدة فقط، احفظه الآن:</span>
-          <a href={state.link} target="_blank" dir="ltr" className="btn-link break-all">
-            {state.link}
-          </a>
-        </div>
-      )}
+      {state.ok && state.link && <ScreenLinkBox link={state.link} qrDataUrl={state.qrDataUrl} name={state.name} />}
     </div>
   );
 }

@@ -61,10 +61,14 @@ export const itemInputSchema = z.object({
   descriptionAr: optionalText(500),
   descriptionEn: optionalText(500),
   price: priceSchema,
+  // A whole number typed in a form (already in Latin digits), or empty.
   calories: z
-    .union([z.literal(""), z.coerce.number().int().min(0).max(10000)])
+    .string()
+    .trim()
+    .regex(/^\d{0,5}$/, "السعرات رقم صحيح، مثل 350")
     .optional()
-    .transform((v) => (v === "" || v === undefined ? null : v)),
+    .transform((v) => (v ? Number(v) : null))
+    .refine((v) => v === null || v <= 10000, "السعرات حتى 10000"),
   allergens: z.array(z.enum(ALLERGENS)).max(ALLERGENS.length).default([]),
 });
 export type ItemInput = z.infer<typeof itemInputSchema>;
@@ -322,8 +326,11 @@ export async function setItemPublished(
 }
 
 /**
- * Marks an item sold out until the start of the next business day (04:00
- * Riyadh time), so it comes back on its own; or clears it.
+ * Marks an item sold out until the start of the next business day, so it comes
+ * back on its own; or clears it. The business day is the branch's own, as in
+ * the reports: its time zone and the hour its day starts. Menu items belong to
+ * the whole establishment, so with several branches the item comes back at the
+ * earliest next day start among them. With no branch yet: 04:00 Riyadh time.
  */
 export async function setItemSoldOut(
   pool: Pool,
@@ -333,14 +340,37 @@ export async function setItemSoldOut(
 ): Promise<boolean> {
   return withDbContext(pool, { establishmentId }, async (client) => {
     const res = await client.query(
-      `update menu_items set sold_out_until = case when $2::boolean then
+      `update menu_items set sold_out_until = case when $2::boolean then coalesce(
+         (select min(
+            (((now() at time zone b.timezone) - (b.business_day_starts_at - time '00:00'))::date + 1
+              + b.business_day_starts_at) at time zone b.timezone)
+          from branches b
+          where b.establishment_id = menu_items.establishment_id),
          (date_trunc('day', (now() at time zone 'Asia/Riyadh') - interval '4 hours')
-           + interval '1 day' + interval '4 hours') at time zone 'Asia/Riyadh'
+           + interval '1 day' + interval '4 hours') at time zone 'Asia/Riyadh')
          else null end
        where id = $1`,
       [itemId, soldOut],
     );
     return res.rowCount === 1;
+  });
+}
+
+/**
+ * Publishes every draft item whose price does not need review, in one go.
+ * Like publishing one item, this is not written to the audit log. Returns how
+ * many were published and how many drafts are left (prices to review first).
+ */
+export async function publishAllDrafts(
+  pool: Pool,
+  establishmentId: string,
+): Promise<{ published: number; leftNeedingReview: number }> {
+  return withDbContext(pool, { establishmentId }, async (client) => {
+    const res = await client.query(
+      "update menu_items set status = 'published' where status = 'draft' and not price_needs_review",
+    );
+    const left = await client.query<{ n: number }>("select count(*)::int as n from menu_items where status = 'draft'");
+    return { published: res.rowCount ?? 0, leftNeedingReview: left.rows[0].n };
   });
 }
 

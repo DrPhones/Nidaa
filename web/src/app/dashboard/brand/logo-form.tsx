@@ -66,7 +66,10 @@ export function LogoForm() {
         startTransition(() => formAction(data));
       }}
     >
-      <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" disabled={busy} className="text-sm" />
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">صورة الشعار</span>
+        <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" disabled={busy} className="text-sm file:me-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border file:border-zinc-300 file:bg-white file:px-4 file:font-medium" />
+      </label>
       <button disabled={busy} className="btn-secondary self-start">
         {busy ? "جارٍ الرفع…" : "رفع الشعار"}
       </button>

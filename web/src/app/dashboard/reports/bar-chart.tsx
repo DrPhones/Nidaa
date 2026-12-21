@@ -1,7 +1,8 @@
 /**
  * One-series bar chart in plain HTML: brand-colored bars with rounded data
  * ends and a 2px gap, a tooltip on every bar, and the same numbers as a table
- * for screen readers and anyone who prefers figures.
+ * for screen readers and anyone who prefers figures. Bars run right to left,
+ * like the page: the first bar (the earliest hour or day) is on the right.
  */
 export function BarChart({
   title,
@@ -18,7 +19,7 @@ export function BarChart({
   return (
     <figure className="flex flex-col gap-2">
       <figcaption className="text-sm font-semibold">{title}</figcaption>
-      <div className="flex h-36 items-end gap-0.5 border-b border-zinc-300" dir="ltr" aria-hidden="true">
+      <div className="flex h-36 items-end gap-0.5 border-b border-zinc-300" aria-hidden="true">
         {bars.map((b) => (
           <div key={b.label} className="group relative flex h-full max-w-12 flex-1 items-end" title={`${b.label}: ${b.value} ${unit}`}>
             <div
@@ -28,15 +29,15 @@ export function BarChart({
           </div>
         ))}
       </div>
-      <div className="flex gap-0.5 text-[10px] text-zinc-500" dir="ltr" aria-hidden="true">
+      <div className="flex gap-0.5 text-[10px] text-zinc-600" aria-hidden="true">
         {bars.map((b, i) => (
-          <span key={b.label} className="max-w-12 flex-1 text-center">
+          <span key={b.label} className="max-w-12 flex-1 text-center" dir="ltr">
             {i % labelEvery === 0 ? b.label : ""}
           </span>
         ))}
       </div>
       <details className="text-sm">
-        <summary className="cursor-pointer text-zinc-600">عرض الأرقام</summary>
+        <summary className="cursor-pointer py-3 text-zinc-600">عرض الأرقام</summary>
         <table className="mt-2 w-full text-start">
           <thead>
             <tr className="text-zinc-500">
