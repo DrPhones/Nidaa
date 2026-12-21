@@ -30,6 +30,44 @@
   --font-sans: "Readex Pro", system-ui, "Segoe UI", Tahoma, "Noto Sans Arabic", "Geeza Pro", sans-serif;
   --color-brand: #0f766e;
   --color-brand-dark: #115e59;
+  /* The shop's own colour as it was chosen. On a dark menu "brand" becomes a light tint of it; "shop" never changes. */
+  --color-shop: #0f766e;
+  /* Text and icons placed on the brand colour. */
+  --color-on-brand: #ffffff;
+  /* The background of cards, bars and sheets on customer pages. */
+  --color-surface: #ffffff;
+}
+
+/*
+ * Menu looks. The outer element carries the shop's colour (an inline --color-brand)
+ * and records it as --color-shop; the inner element may then restyle "brand" for
+ * a dark page without losing the original.
+ */
+.menu-shop {
+  --color-shop: var(--color-brand);
+}
+/*
+ * Dark menu: the neutral scale is turned over, so the same classes read light on
+ * dark. A shop colour is always dark enough for white text (checked on save), so
+ * on a dark page it is lightened to stay readable as text and visible as a
+ * button; what sits on it turns dark.
+ */
+.menu-dark {
+  --color-brand: color-mix(in oklab, var(--color-shop) 35%, white);
+  --color-brand-dark: color-mix(in oklab, var(--color-shop) 22%, white);
+  --color-on-brand: #18181b;
+  --color-surface: #18181b;
+  --color-zinc-50: #09090b;
+  --color-zinc-100: #27272a;
+  --color-zinc-200: #3f3f46;
+  --color-zinc-300: #52525b;
+  --color-zinc-400: #71717a;
+  --color-zinc-600: #a1a1aa;
+  --color-zinc-700: #d4d4d8;
+  --color-zinc-800: #e4e4e7;
+  --color-zinc-900: #fafafa;
+  --color-red-700: #f87171;
+  color-scheme: dark;
 }
 
 body {

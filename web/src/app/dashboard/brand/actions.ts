@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import type { ActionState } from "@/components/action-form";
-import { MAX_LOGO_BYTES, brandColorSchema, removeLogo, setBrandColor, setLogo, setTagline, taglineSchema } from "@/server/branding";
+import { MAX_LOGO_BYTES, brandColorSchema, menuStyleSchema, removeLogo, setBrandColor, setLogo, setMenuStyle, setTagline, taglineSchema } from "@/server/branding";
 import { requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 
@@ -46,4 +46,14 @@ export async function setTaglineAction(_: ActionState, formData: FormData): Prom
   await setTagline(getPool(), auth.active.establishmentId, tagline.data);
   refresh();
   return { ok: true, message: tagline.data === "" ? "حُذفت العبارة" : "حُفظت العبارة" };
+}
+
+/** How the menu page looks: a layout and a light or dark look, both from fixed lists. */
+export async function setMenuStyleAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const style = menuStyleSchema.safeParse({ layout: formData.get("layout"), theme: formData.get("theme") });
+  if (!style.success) return { message: "اختر شكلاً ومظهراً من القائمة" };
+  await setMenuStyle(getPool(), auth.active.establishmentId, style.data);
+  refresh();
+  return { ok: true, message: "حُفظ شكل المنيو" };
 }

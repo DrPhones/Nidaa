@@ -11,7 +11,7 @@
 | --- | --- |
 | مشروع Supabase `nidaa` (فرانكفورت، المجاني) | تم |
 | الأدوار `nidaa_owner` و`nidaa_app` و`nidaa_worker` (بلا superuser ولا BYPASSRLS) ومهلاتها | تم |
-| الترحيلات الـ 18 (بدور `nidaa_owner`، المجاميع مطابقة لـ `migrate.ts`؛ 0014 إلى 0018 طُبّقت 2026-12-21 قبل نشر الكود الذي يحتاجها) | تم |
+| الترحيلات الـ 19 (بدور `nidaa_owner`، المجاميع مطابقة لـ `migrate.ts`؛ 0014 إلى 0019 طُبّقت 2026-12-21 قبل نشر الكود الذي يحتاجها) | تم |
 | إغلاق مخطط `public` عن `anon` و`authenticated` (واجهة Supabase التلقائية لا ترى الجداول) | تم |
 | إعدادا Hyperdrive `nidaa-app` و`nidaa-worker` (التخزين المؤقت معطّل) ومعرّفاهما في `wrangler.jsonc` | تم |
 | الأسرار `AUTH_SECRET` و`WEBHOOK_SECRET_KEY` و`VAPID_PRIVATE_KEY` في Worker `nidaa-web` | تم |

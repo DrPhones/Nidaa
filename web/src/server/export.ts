@@ -35,7 +35,7 @@ export function exportEstablishment(pool: Pool, establishmentId: string): Promis
       format_version: 1,
       exported_at: new Date().toISOString(),
       establishment: await one(
-        `select e.id, e.name, e.slug, e.created_at, e.google_review_url, e.brand_color, e.tagline,
+        `select e.id, e.name, e.slug, e.created_at, e.google_review_url, e.brand_color, e.tagline, e.menu_layout, e.menu_theme,
                 exists (select 1 from establishment_logos l where l.establishment_id = e.id) as has_logo
          from establishments e`,
       ),

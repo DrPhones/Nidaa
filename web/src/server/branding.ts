@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { z } from "zod";
+import { MENU_LAYOUTS, MENU_THEMES, isMenuLayout, isMenuTheme, type MenuStyle } from "../lib/menu-style";
 import { withDbContext } from "./db/tenant";
 import { detectImageType, type ImageMediaType } from "./menu-import";
 
@@ -26,7 +27,9 @@ export const brandColorSchema = z
   .transform((v) => v.toLowerCase())
   .refine((v) => contrastWithWhite(v) >= MIN_CONTRAST_WITH_WHITE, "اللون فاتح جداً: النص الأبيض عليه لا يُقرأ. اختر لوناً أغمق.");
 
-export type Branding = { brandColor: string | null; logoVersion: number | null; tagline: string | null };
+export type Branding = { brandColor: string | null; logoVersion: number | null; tagline: string | null; menuStyle: MenuStyle };
+
+export const menuStyleSchema = z.object({ layout: z.enum(MENU_LAYOUTS), theme: z.enum(MENU_THEMES) });
 
 /** The line under the shop's name on its customer pages. Plain text, one line. */
 export const taglineSchema = z
@@ -35,8 +38,8 @@ export const taglineSchema = z
   .pipe(z.string().max(120, "العبارة طويلة: حتى 120 حرفاً"));
 
 async function readBranding(client: import("pg").PoolClient, establishmentId: string): Promise<Branding> {
-  const { rows } = await client.query<{ brand_color: string | null; logo_version: string | null; tagline: string | null }>(
-    `select e.brand_color, e.tagline, (extract(epoch from l.updated_at) * 1000)::bigint::text as logo_version
+  const { rows } = await client.query<{ brand_color: string | null; logo_version: string | null; tagline: string | null; menu_layout: string; menu_theme: string }>(
+    `select e.brand_color, e.tagline, e.menu_layout, e.menu_theme, (extract(epoch from l.updated_at) * 1000)::bigint::text as logo_version
      from establishments e left join establishment_logos l on l.establishment_id = e.id
      where e.id = $1`,
     [establishmentId],
@@ -46,6 +49,10 @@ async function readBranding(client: import("pg").PoolClient, establishmentId: st
     brandColor: r?.brand_color ?? null,
     logoVersion: r?.logo_version ? Number(r.logo_version) : null,
     tagline: r?.tagline ?? null,
+    menuStyle: {
+      layout: isMenuLayout(r?.menu_layout) ? r.menu_layout : "cards",
+      theme: isMenuTheme(r?.menu_theme) ? r.menu_theme : "light",
+    },
   };
 }
 
@@ -74,6 +81,14 @@ export async function setTagline(pool: Pool, establishmentId: string, tagline: s
   const value = taglineSchema.parse(tagline);
   await withDbContext(pool, { establishmentId }, (client) =>
     client.query("update establishments set tagline = $2 where id = $1", [establishmentId, value === "" ? null : value]),
+  );
+}
+
+/** Sets how the menu page looks. */
+export async function setMenuStyle(pool: Pool, establishmentId: string, style: MenuStyle): Promise<void> {
+  const value = menuStyleSchema.parse(style);
+  await withDbContext(pool, { establishmentId }, (client) =>
+    client.query("update establishments set menu_layout = $2, menu_theme = $3 where id = $1", [establishmentId, value.layout, value.theme]),
   );
 }
 
@@ -114,7 +129,7 @@ export async function getPublicLogo(pool: Pool, slug: string): Promise<{ data: B
 }
 
 /** Inline style for a customer page: the brand colour, or nothing (the default teal stays). */
-export function brandStyle(branding: Branding | null): Record<string, string> | undefined {
+export function brandStyle(branding: Pick<Branding, "brandColor"> | null): Record<string, string> | undefined {
   const color = branding?.brandColor;
   if (!color || !/^#[0-9a-f]{6}$/.test(color)) return undefined;
   return { "--color-brand": color, "--color-brand-dark": `color-mix(in srgb, ${color} 85%, black)` };

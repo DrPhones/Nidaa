@@ -79,8 +79,8 @@ async function Dashboard() {
         )}
         {auth.active.role === "owner" && (
           <Link href="/dashboard/brand" className="card">
-            <span className="font-semibold">الشعار واللون</span>
-            <span className="text-sm text-zinc-600">يظهران للعميل في المنيو وصفحة الطلب</span>
+            <span className="font-semibold">الهوية وشكل المنيو</span>
+            <span className="text-sm text-zinc-600">الشعار والعبارة واللون، وشكل صفحة المنيو</span>
           </Link>
         )}
         {auth.active.role === "owner" && (

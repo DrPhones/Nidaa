@@ -118,8 +118,8 @@ function MinusIcon() {
 }
 
 const roundButton = "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40";
-const plusStyle = `${roundButton} bg-brand text-white hover:bg-brand-dark`;
-const minusStyle = `${roundButton} border border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-100`;
+const plusStyle = `${roundButton} bg-brand text-on-brand hover:bg-brand-dark`;
+const minusStyle = `${roundButton} border border-zinc-300 bg-surface text-zinc-900 hover:bg-zinc-100`;
 
 /**
  * "− 2 +". At zero only the "+" shows. The plus button is always the same
@@ -181,7 +181,7 @@ function Sheet({ open, onClose, labelledBy, children }: { open: boolean; onClose
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-lg overflow-hidden rounded-t-3xl bg-white p-0 text-zinc-900 shadow-2xl backdrop:bg-black/50 sm:my-auto sm:rounded-3xl"
+      className="mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-lg overflow-hidden rounded-t-3xl bg-surface p-0 text-zinc-900 shadow-2xl backdrop:bg-black/50 sm:my-auto sm:rounded-3xl"
     >
       {open && <div className="flex max-h-[85dvh] flex-col">{children}</div>}
     </dialog>
@@ -260,7 +260,7 @@ function Chooser({ itemId, titleId, onDone }: { itemId: string; titleId: string;
       </div>
       <div className="flex items-center gap-3 border-t border-zinc-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <Stepper quantity={quantity} name={item.name} min={1} onChange={setQuantity} />
-        <button className="btn-primary flex min-h-12 flex-1 flex-col items-center justify-center gap-x-3 leading-tight sm:flex-row sm:justify-between">
+        <button className="flex min-h-12 flex-1 flex-col rounded-lg bg-brand px-4 py-2.5 font-semibold text-on-brand hover:bg-brand-dark items-center justify-center gap-x-3 leading-tight sm:flex-row sm:justify-between">
           <span className="whitespace-nowrap">أضف إلى السلة</span>
           <bdi className="whitespace-nowrap">{money(unit * quantity)}</bdi>
         </button>
@@ -350,10 +350,10 @@ export function CartProvider({ slug, catalogue, children }: { slug: string; cata
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="mx-auto flex min-h-14 w-full max-w-lg items-center justify-between gap-3 rounded-2xl bg-brand px-5 font-semibold text-white shadow-xl hover:bg-brand-dark"
+              className="mx-auto flex min-h-14 w-full max-w-lg items-center justify-between gap-3 rounded-2xl bg-brand px-5 font-semibold text-on-brand shadow-xl hover:bg-brand-dark"
             >
               <span className="flex items-center gap-2">
-                <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-white px-2 text-sm font-bold text-brand tabular-nums">{cart.count}</span>
+                <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-on-brand px-2 text-sm font-bold text-brand tabular-nums">{cart.count}</span>
                 عرض السلة
               </span>
               <bdi className="whitespace-nowrap">{money(cart.total)}</bdi>
@@ -394,7 +394,7 @@ export function AddToCart({ itemId, name }: { itemId: string; name: string }) {
       <button type="button" className={`${plusStyle} relative`} aria-label={quantity > 0 ? `أضف ${name} إلى السلة، في السلة ${quantity}` : `أضف ${name} إلى السلة`} onClick={() => choose(itemId)}>
         <PlusIcon />
         {quantity > 0 && (
-          <span aria-hidden="true" className="absolute -top-1.5 -start-1.5 inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-zinc-900 px-1.5 text-xs font-bold text-white tabular-nums">
+          <span aria-hidden="true" className="absolute -top-1.5 -start-1.5 inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-zinc-900 px-1.5 text-xs font-bold text-surface tabular-nums">
             {quantity}
           </span>
         )}

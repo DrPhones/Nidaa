@@ -12,6 +12,7 @@ import {
   removeLogo,
   setBrandColor,
   setLogo,
+  setMenuStyle,
 } from "./branding";
 import { withTenant } from "./db/tenant";
 
@@ -50,12 +51,12 @@ describe("brand colour", () => {
   it("saves, reads back, resets, and only ever produces a safe inline style", async () => {
     const s = await shop();
     await setBrandColor(app, s.id, "#7c2d12");
-    expect(await getBranding(app, s.id)).toEqual({ brandColor: "#7c2d12", logoVersion: null, tagline: null });
-    expect(brandStyle({ brandColor: "#7c2d12", logoVersion: null, tagline: null })).toEqual({
+    expect(await getBranding(app, s.id)).toEqual({ brandColor: "#7c2d12", logoVersion: null, tagline: null, menuStyle: { layout: "cards", theme: "light" } });
+    expect(brandStyle({ brandColor: "#7c2d12" })).toEqual({
       "--color-brand": "#7c2d12",
       "--color-brand-dark": "color-mix(in srgb, #7c2d12 85%, black)",
     });
-    expect(brandStyle({ brandColor: "#7c2d12;x:y", logoVersion: null, tagline: null })).toBeUndefined();
+    expect(brandStyle({ brandColor: "#7c2d12;x:y" })).toBeUndefined();
     await expect(setBrandColor(app, s.id, "#ffff00")).rejects.toThrow();
     await setBrandColor(app, s.id, null);
     expect((await getBranding(app, s.id)).brandColor).toBeNull();
@@ -119,5 +120,33 @@ describe("logo", () => {
     } finally {
       client.release();
     }
+  });
+});
+
+describe("menu style", () => {
+  it("starts as light cards, saves a layout and a look, and public pages read it", async () => {
+    const s = await shop();
+    expect((await getBranding(app, s.id)).menuStyle).toEqual({ layout: "cards", theme: "light" });
+    await setMenuStyle(app, s.id, { layout: "photos", theme: "dark" });
+    expect((await getBranding(app, s.id)).menuStyle).toEqual({ layout: "photos", theme: "dark" });
+    expect((await getPublicBranding(app, s.slug))?.menuStyle).toEqual({ layout: "photos", theme: "dark" });
+  });
+
+  it("refuses a style that is not on the list, in code and in the database", async () => {
+    const s = await shop();
+    await expect(setMenuStyle(app, s.id, { layout: "mosaic" as never, theme: "light" })).rejects.toThrow();
+    await expect(setMenuStyle(app, s.id, { layout: "list", theme: "neon" as never })).rejects.toThrow();
+    await expect(withTenant(app, s.id, (c) => c.query("update establishments set menu_layout = 'mosaic' where id = $1", [s.id]))).rejects.toThrow(/check/);
+    expect((await getBranding(app, s.id)).menuStyle).toEqual({ layout: "cards", theme: "light" });
+  });
+
+  it("changes only the shop it is called for", async () => {
+    const a = await shop();
+    const b = await shop();
+    await setMenuStyle(app, a.id, { layout: "list", theme: "dark" });
+    expect((await getBranding(app, b.id)).menuStyle).toEqual({ layout: "cards", theme: "light" });
+    // One shop's session cannot restyle another: row level security hides the other shop's row.
+    await withTenant(app, a.id, (c) => c.query("update establishments set menu_layout = 'photos' where id = $1", [b.id]));
+    expect((await getBranding(app, b.id)).menuStyle).toEqual({ layout: "cards", theme: "light" });
   });
 });

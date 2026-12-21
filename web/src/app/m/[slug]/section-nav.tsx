@@ -10,7 +10,7 @@ const LINE = 96;
  * and the chip of the section on screen is marked. Without JavaScript they are
  * plain links to each section.
  */
-export function SectionNav({ sections }: { sections: { id: string; name: string }[] }) {
+export function SectionNav({ sections, width }: { sections: { id: string; name: string }[]; width: string }) {
   const [active, setActive] = useState<string | null>(sections[0]?.id ?? null);
   const listRef = useRef<HTMLDivElement>(null);
   // A chip the customer pressed stays marked until they scroll by hand: a short page cannot always bring its section to the top.
@@ -60,8 +60,8 @@ export function SectionNav({ sections }: { sections: { id: string; name: string 
   }, [active]);
 
   return (
-    <nav aria-label="أقسام المنيو" className="sticky top-0 z-10 border-b border-zinc-200 bg-white/95 backdrop-blur">
-      <div ref={listRef} className="relative mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none]">
+    <nav aria-label="أقسام المنيو" className="sticky top-0 z-10 border-b border-zinc-200 bg-surface/95 backdrop-blur">
+      <div ref={listRef} className={`relative mx-auto flex ${width} gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none]`}>
         {sections.map((s) => {
           const current = s.id === active;
           return (
@@ -74,7 +74,7 @@ export function SectionNav({ sections }: { sections: { id: string; name: string 
                 setActive(s.id);
               }}
               className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-medium whitespace-nowrap transition-colors ${
-                current ? "border-brand bg-brand text-white" : "border-zinc-300 bg-white text-zinc-800 hover:border-brand"
+                current ? "border-brand bg-brand text-on-brand" : "border-zinc-300 bg-surface text-zinc-800 hover:border-brand"
               }`}
             >
               {s.name}
