@@ -1,17 +1,31 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { contact } from "../_marketing/content";
 
 export const metadata: Metadata = { title: "الخصوصية" };
 
 /**
- * What a customer's data is used for and how long it is kept. Every period
- * here matches the code: worker cleanups (30 days for names, notes and push
- * subscriptions; 90 days for rating notes) and the self-service card delete.
+ * What data is kept, why, where, and for how long. Every period here matches
+ * the code: worker clean-ups (30 days for names, notes and push subscriptions;
+ * 90 days for rating notes; 2 days for sign-in codes; sessions once expired
+ * after 30 days) and the self-service card delete. Where the data is hosted
+ * matches deploy/cloudflare.md.
  */
 export default function PrivacyPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-5 p-6 leading-relaxed">
       <h1 className="text-2xl font-bold">الخصوصية</h1>
-      <p>نجمع أقل قدر ممكن من البيانات، ونستخدمها لخدمة طلبك فقط، ولا نبيعها ولا نستخدمها للإعلانات.</p>
+      <p>نجمع أقل قدر ممكن من البيانات، ونستخدمها لتقديم الخدمة فقط، ولا نبيعها ولا نستخدمها للإعلانات.</p>
+
+      <section className="flex flex-col gap-2">
+        <h2 className="text-lg font-semibold">من المسؤول عن بياناتك</h2>
+        <ul className="list-disc ps-6">
+          <li>
+            بيانات طلبك وتقييمك وبطاقة أختامك تخص المنشأة التي طلبت منها، والمنصة تعالجها نيابة عنها لتقديم الخدمة.
+          </li>
+          <li>بيانات حسابات أصحاب المنشآت وفرقهم تخص المنصة نفسها.</li>
+        </ul>
+      </section>
 
       <section className="flex flex-col gap-2">
         <h2 className="text-lg font-semibold">صفحة طلبك</h2>
@@ -22,6 +36,7 @@ export default function PrivacyPage() {
             إذا فعّلت التنبيهات، يحفظ متصفحك اشتراك إشعارات لهذا الطلب فقط. نحذفه بعد استلام الطلب أو إلغائه، وفي كل
             الأحوال بعد 30 يوماً. تستطيع إيقافه من إعدادات المتصفح في أي وقت.
           </li>
+          <li>رقم الطلب وحالته وأوقاته تبقى بلا اسم لتقارير المنشأة.</li>
         </ul>
       </section>
 
@@ -42,7 +57,52 @@ export default function PrivacyPage() {
         </ul>
       </section>
 
-      <p className="text-sm text-zinc-600">لأي طلب يخص بياناتك، تواصل مع المنشأة التي طلبت منها.</p>
+      <section className="flex flex-col gap-2">
+        <h2 className="text-lg font-semibold">أصحاب المنشآت وفرقهم</h2>
+        <ul className="list-disc ps-6">
+          <li>نحفظ البريد الإلكتروني للدخول طوال بقاء الحساب.</li>
+          <li>رمز الدخول المرسل بالبريد، مع عنوان IP الذي طلبه، يُحذف بعد يومين.</li>
+          <li>جلسة الدخول تنتهي بعد 30 يوماً وتُحذف بعدها.</li>
+          <li>نسجّل إضافة أعضاء الفريق وحذفهم وتغيير الأسعار وصرف المكافآت، ليراجعها مالك المنشأة.</li>
+        </ul>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h2 className="text-lg font-semibold">أين تُحفظ البيانات ومن يساعدنا</h2>
+        <ul className="list-disc ps-6">
+          <li>قاعدة البيانات لدى Supabase في فرانكفورت، ألمانيا.</li>
+          <li>الموقع يعمل عبر شبكة Cloudflare، فتمر الطلبات بخوادمها في عدة دول.</li>
+          <li>رموز الدخول تُرسل بالبريد عبر Resend من خوادمها في أيرلندا.</li>
+          <li>
+            الإشعارات تمر بخدمة الإشعارات في متصفحك (Google أو Apple أو Mozilla)، ومحتواها مشفّر لا تقرؤه تلك الخدمة.
+          </li>
+          <li>
+            إذا استورد مالك المنشأة المنيو من صورة أو ملف، يُرسل الملف إلى Anthropic في الولايات المتحدة لقراءته. لا
+            يُرسل معه أي بيانات عن العملاء.
+          </li>
+          <li>لا نشارك البيانات مع أي جهة أخرى إلا إذا ألزمنا القانون بذلك.</li>
+        </ul>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h2 className="text-lg font-semibold">حقوقك</h2>
+        <ul className="list-disc ps-6">
+          <li>لك أن تطلب الاطلاع على بياناتك أو تصحيحها أو حذفها.</li>
+          <li>التنبيهات وبطاقة الأختام اختيارية، وتستطيع إيقافها أو حذفها في أي وقت.</li>
+          <li>
+            لطلبات بيانات طلبك، تواصل مع المنشأة التي طلبت منها. ولغير ذلك راسلنا على{" "}
+            <a href={`mailto:${contact.email}`} className="underline" dir="ltr">
+              {contact.email}
+            </a>
+            .
+          </li>
+          <li>ولك تقديم شكوى إلى الهيئة السعودية للبيانات والذكاء الاصطناعي (سدايا).</li>
+        </ul>
+      </section>
+
+      <Link href="/" className="btn-link inline-flex min-h-11 items-center self-start">
+        العودة للرئيسية
+      </Link>
     </main>
   );
 }
