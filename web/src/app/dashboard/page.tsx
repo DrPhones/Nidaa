@@ -5,6 +5,7 @@ import { requireActive } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { listBranches } from "@/server/establishments";
 import { logoutAction, switchEstablishmentAction } from "./actions";
+import { StartHere } from "./start-here";
 
 export const metadata: Metadata = { title: "لوحة التحكم" };
 
@@ -28,6 +29,8 @@ async function Dashboard() {
           <button className="btn-link inline-flex min-h-11 min-w-11 items-center justify-center">خروج</button>
         </form>
       </header>
+
+      {auth.active.role === "owner" && <StartHere establishmentId={auth.active.establishmentId} />}
 
       <nav className="grid gap-3 sm:grid-cols-2">
         <Link href="/dashboard/tickets" className="card">

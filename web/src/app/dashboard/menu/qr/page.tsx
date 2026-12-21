@@ -4,6 +4,8 @@ import QRCode from "qrcode";
 import { Suspense } from "react";
 import { requireOwner } from "@/server/dal";
 import { appUrl } from "@/server/http";
+import { normalizeIntegerInput } from "@/lib/digits";
+import { PrintButton } from "./print-button";
 
 export const metadata: Metadata = { title: "باركود المنيو للطباعة" };
 
@@ -11,7 +13,8 @@ export const metadata: Metadata = { title: "باركود المنيو للطبا
 const MAX_TABLES = 60;
 
 function tableCount(raw: string | string[] | undefined): number {
-  const value = Array.isArray(raw) ? raw[0] : raw;
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  const value = first === undefined ? undefined : normalizeIntegerInput(first); // «٦» counts as 6
   if (!value || !/^\d{1,3}$/.test(value)) return 0;
   return Math.min(Number(value), MAX_TABLES);
 }
@@ -45,14 +48,24 @@ async function QrSheet({ searchParams }: { searchParams: Promise<{ tables?: stri
         <p className="text-sm text-zinc-600">
           كل البطاقات تفتح نفس صفحة المنيو: <span dir="ltr">{menuUrl}</span>
         </p>
-        <form className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium">عدد الطاولات (حتى {MAX_TABLES})</span>
-            <input name="tables" type="number" min={0} max={MAX_TABLES} defaultValue={tables} className="input w-32" />
-          </label>
-          <button className="btn-secondary">عرض</button>
-          <p className="text-sm text-zinc-600">ثم اطبع الصفحة من المتصفح (Ctrl+P).</p>
-        </form>
+        <p className="text-sm text-zinc-600">اختر عدد الطاولات واضغط «عرض»، ثم «طباعة». تُطبع البطاقات وحدها.</p>
+        <div className="flex flex-wrap items-end gap-3">
+          <form className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium">عدد الطاولات (حتى {MAX_TABLES})</span>
+              <input
+                name="tables"
+                inputMode="numeric"
+                dir="ltr"
+                maxLength={3}
+                defaultValue={tables}
+                className="input w-32"
+              />
+            </label>
+            <button className="btn-secondary min-h-11">عرض</button>
+          </form>
+          <PrintButton />
+        </div>
       </header>
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 print:grid-cols-3">
