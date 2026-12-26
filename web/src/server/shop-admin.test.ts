@@ -132,7 +132,7 @@ describe("branch settings", () => {
     expect(await closeBranch(app, shop.id, shop.otherBranchId, ownerId)).toBe("last_branch");
     const blocked = await createTicket(app, shop.id, { branchId: shop.branchId, number: "2", customerName: null, note: null, externalRef: null }, "dashboard");
     expect(blocked).toEqual({ ok: false, reason: "branch_not_found" });
-    expect(await reopenBranch(app, shop.id, shop.branchId, ownerId)).toBe(true);
+    expect(await reopenBranch(app, shop.id, shop.branchId, ownerId)).toBe("ok");
     expect(await inShop<{ action: string }>("select action from audit_events where action like 'branch.%' order by id")).toEqual([{ action: "branch.closed" }, { action: "branch.reopened" }]);
   });
 });

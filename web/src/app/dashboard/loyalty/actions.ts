@@ -41,6 +41,8 @@ export async function lookupCardAction(_: LookupState, formData: FormData): Prom
 
 export async function redeemAction(_: LookupState, formData: FormData): Promise<LookupState> {
   const auth = await requireActive();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const code = cardCodeSchema.safeParse(formData.get("code") ?? "");
   if (!code.success) return { message: "رمز غير صحيح" };
   const result = await redeemReward(getPool(), auth.active.establishmentId, code.data, auth.userId);

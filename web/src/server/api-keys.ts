@@ -151,6 +151,9 @@ export async function authenticateApiKey(pool: Pool, authorization: string | nul
     const row = rows[0];
     if (!row) return { ok: false, reason: "unauthorized" } as const;
     await enterTenant(client, row.establishment_id);
+    // A suspended shop, or one its owner is deleting, takes no orders from any side. Same answer as a bad key.
+    const { rowCount: working } = await client.query("select 1 from establishments where id = $1 and suspended_at is null and deletion_requested_at is null", [row.establishment_id]);
+    if (working !== 1) return { ok: false, reason: "unauthorized" } as const;
     const principal: ApiPrincipal = {
       keyId: row.id,
       establishmentId: row.establishment_id,

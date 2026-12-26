@@ -284,7 +284,10 @@ export async function listTodayTickets(pool: Pool, establishmentId: string, bran
     const { rows } = await client.query<TicketRow & { phones: number }>(
       `select ${TICKET_COLUMNS}, (select count(*)::int from push_subscriptions p where p.ticket_id = t.id) as phones
        from tickets t join branches b on b.id = t.branch_id
-       where t.branch_id = $1 and t.business_date = ${BUSINESS_DATE}
+       where t.branch_id = $1 and (
+         t.business_date = ${BUSINESS_DATE}
+         -- Still open when the business day turned: it must not vanish from the board.
+         or (t.status in ('placed', 'waiting', 'ready', 'seen') and t.created_at > now() - interval '12 hours'))
        order by case t.status when 'placed' then 0 when 'waiting' then 1 when 'ready' then 2 when 'seen' then 3 else 4 end,
                 case when t.status = 'placed' then t.created_at end, t.created_at desc
        limit 500`,

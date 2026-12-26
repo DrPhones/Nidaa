@@ -7,8 +7,7 @@
 import openNext from "../.open-next/worker.js";
 import { Pool } from "pg";
 import { resetDemosDaily } from "../src/server/demo/seed";
-import { clearOldRatingComments } from "../src/server/ratings";
-import { clearExpiredApiRecords, clearOldAuthRecords, clearOldTicketPii, clearOldWebhookDeliveries, clearPublicRecords, eraseLeavingShops } from "../src/server/worker";
+import { runHourlyCleanup } from "../src/server/worker";
 import { httpsRedirect } from "../src/server/https-redirect";
 import { JOB_SCHEDULER_NAME } from "../src/server/platform";
 import type { WorkerEnv } from "./env";
@@ -25,15 +24,7 @@ const app = openNext as ExportedHandler<WorkerEnv>;
 async function hourly(env: WorkerEnv): Promise<void> {
   const pool = workerPool(env);
   try {
-    const cleared = await clearOldTicketPii(pool);
-    if (cleared > 0) console.info(`cleared customer data from ${cleared} old tickets`);
-    await clearExpiredApiRecords(pool);
-    await clearOldAuthRecords(pool);
-    await clearOldWebhookDeliveries(pool);
-    await clearOldRatingComments(pool);
-    await clearPublicRecords(pool);
-    const erased = await eraseLeavingShops(pool);
-    if (erased > 0) console.info(`erased ${erased} shops whose owners asked 30 days ago`);
+    await runHourlyCleanup(pool);
   } finally {
     await pool.end();
   }

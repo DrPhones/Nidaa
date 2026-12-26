@@ -1,6 +1,9 @@
 import type { Pool } from "pg";
 import { IDEMPOTENCY_TTL_HOURS } from "./api-keys";
-import { signWebhook, webhookSecret } from "./webhooks";
+import { UNANSWERED_REASON } from "@/lib/reasons";
+import { UNANSWERED_HOURS } from "./orders";
+import { clearOldRatingComments } from "./ratings";
+import { queueTicketEvent, signWebhook, webhookSecret } from "./webhooks";
 
 export const MAX_JOB_ATTEMPTS = 5;
 /**
@@ -174,10 +177,69 @@ export async function clearPublicRecords(pool: Pool): Promise<void> {
   await pool.query("delete from item_sold_out where until < now()");
 }
 
-/** Erases shops whose owner asked for it 30 days ago. The rule itself lives in the database function. */
-export async function eraseLeavingShops(pool: Pool): Promise<number> {
-  const { rows } = await pool.query<{ n: number }>("select erase_leaving_shops() as n");
-  return rows[0].n;
+/**
+ * Cancels online orders nobody accepted for 12 hours, gives their promo use
+ * back and tells the shop's own system. Promo codes are matched inside the
+ * same shop: this role sees all of them. `pii_cleared_at is null` lets the
+ * query use the index on tickets of the last 30 days.
+ */
+export async function expireUnansweredOrders(pool: Pool, limit = 200): Promise<number> {
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    const { rows } = await client.query<{ id: string; establishment_id: string; promo_code: string | null }>(
+      `update tickets t set status = 'cancelled', cancelled_at = now(), cancel_reason = $2
+       where t.id in (select id from tickets where pii_cleared_at is null and status = 'placed' and created_at < now() - make_interval(hours => $3) order by created_at limit $1 for update skip locked)
+       returning t.id, t.establishment_id, t.promo_code`,
+      [limit, UNANSWERED_REASON, UNANSWERED_HOURS],
+    );
+    for (const row of rows) {
+      if (row.promo_code) await client.query("update promo_codes set uses = greatest(uses - 1, 0) where establishment_id = $1 and code = $2", [row.establishment_id, row.promo_code]);
+      await queueTicketEvent(client, row.id, "ticket.cancelled");
+    }
+    await client.query("commit");
+    return rows.length;
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Erases shops whose owner asked for it 30 days ago, one per call and at most `limit` in a run. The rule itself lives in the database function. */
+export async function eraseLeavingShops(pool: Pool, limit = 5): Promise<number> {
+  let erased = 0;
+  while (erased < limit) {
+    const { rows } = await pool.query<{ n: number }>("select erase_leaving_shops() as n");
+    if (rows[0].n === 0) break;
+    erased += rows[0].n;
+  }
+  return erased;
+}
+
+/** The hourly clean-up. Each step stands alone: one that fails is logged and the rest still run. */
+export async function runHourlyCleanup(pool: Pool): Promise<{ failed: string[] }> {
+  const steps: [name: string, run: (pool: Pool) => Promise<unknown>][] = [
+    ["old customer details", clearOldTicketPii],
+    ["API records", clearExpiredApiRecords],
+    ["sign-in records", clearOldAuthRecords],
+    ["webhook deliveries", clearOldWebhookDeliveries],
+    ["rating comments", clearOldRatingComments],
+    ["public counters", clearPublicRecords],
+    ["unanswered orders", expireUnansweredOrders],
+    ["leaving shops", eraseLeavingShops],
+  ];
+  const failed: string[] = [];
+  for (const [name, run] of steps) {
+    try {
+      await run(pool);
+    } catch (error) {
+      failed.push(name);
+      console.error(`clean-up failed (${name}):`, error instanceof Error ? error.message : String(error));
+    }
+  }
+  return { failed };
 }
 
 /**

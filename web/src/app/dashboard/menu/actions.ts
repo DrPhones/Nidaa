@@ -88,6 +88,8 @@ function readItem(formData: FormData) {
 
 export async function createSectionAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const input = sectionInputSchema.safeParse({ nameAr: formData.get("nameAr"), nameEn: formData.get("nameEn") });
   if (!input.success) return { message: firstError(input.error) };
   await createSection(getPool(), auth.active.establishmentId, input.data);
@@ -97,6 +99,8 @@ export async function createSectionAction(_: ActionState, formData: FormData): P
 
 export async function updateSectionAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const id = idSchema.safeParse(formData.get("sectionId"));
   const input = sectionInputSchema.safeParse({ nameAr: formData.get("nameAr"), nameEn: formData.get("nameEn") });
   if (!id.success) return { message: "قسم غير معروف" };
@@ -108,6 +112,8 @@ export async function updateSectionAction(_: ActionState, formData: FormData): P
 
 export async function deleteSectionAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const id = idSchema.safeParse(formData.get("sectionId"));
   if (!id.success) return { message: "قسم غير معروف" };
   const result = await deleteSection(getPool(), auth.active.establishmentId, id.data);
@@ -118,6 +124,8 @@ export async function deleteSectionAction(_: ActionState, formData: FormData): P
 
 export async function createItemAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const input = readItem(formData);
   if (!input.success) return { message: firstError(input.error) };
   const result = await createItem(getPool(), auth.active.establishmentId, input.data);
@@ -127,6 +135,8 @@ export async function createItemAction(_: ActionState, formData: FormData): Prom
 
 export async function updateItemAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const id = idSchema.safeParse(formData.get("itemId"));
   const input = readItem(formData);
   if (!id.success) return { message: "صنف غير معروف" };
@@ -150,6 +160,8 @@ export async function deleteItemAction(_: ActionState, formData: FormData): Prom
 
 export async function addOptionAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const input = optionInputSchema.safeParse({
     itemId: formData.get("itemId"),
     kind: formData.get("kind"),
@@ -171,6 +183,8 @@ export async function addOptionAction(_: ActionState, formData: FormData): Promi
 
 export async function deleteOptionAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const id = idSchema.safeParse(formData.get("optionId"));
   if (!id.success) return { message: "خيار غير معروف" };
   const ok = await deleteOption(getPool(), auth.active.establishmentId, id.data);
@@ -180,6 +194,8 @@ export async function deleteOptionAction(_: ActionState, formData: FormData): Pr
 
 export async function updateOptionAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const id = idSchema.safeParse(formData.get("optionId"));
   const input = optionEditSchema.safeParse({ nameAr: formData.get("nameAr"), nameEn: formData.get("nameEn"), price: decimalField(formData.get("price")) || "0" });
   if (!id.success) return { message: "خيار غير معروف" };
@@ -193,6 +209,8 @@ export async function updateOptionAction(_: ActionState, formData: FormData): Pr
 /** Adds a question about the item, or changes one when `groupId` is given. */
 export async function saveGroupAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const input = groupInputSchema.safeParse({
     nameAr: formData.get("nameAr"),
     nameEn: formData.get("nameEn"),
@@ -213,6 +231,8 @@ export async function saveGroupAction(_: ActionState, formData: FormData): Promi
 
 export async function deleteGroupAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const id = idSchema.safeParse(formData.get("groupId"));
   if (!id.success) return { message: "سؤال غير معروف" };
   const ok = await deleteGroup(getPool(), auth.active.establishmentId, id.data);
@@ -225,6 +245,7 @@ const MOVABLE = ["section", "item", "option", "group"] as const satisfies readon
 /** Moves a row one place on the page. Called from the arrows, which are plain buttons. */
 export async function moveAction(kind: Movable, id: string, direction: "up" | "down"): Promise<void> {
   const auth = await requireOwner();
+  if (blockedReason(auth)) return;
   const input = z.object({ kind: z.enum(MOVABLE), id: z.uuid(), direction: z.enum(["up", "down"]) }).safeParse({ kind, id, direction });
   if (!input.success) return;
   await moveRow(getPool(), auth.active.establishmentId, input.data.kind, input.data.id, input.data.direction);
@@ -234,6 +255,8 @@ export async function moveAction(kind: Movable, id: string, direction: "up" | "d
 /** The usual sections of this kind of shop, for an empty menu. */
 export async function addStarterSectionsAction(): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   // Offered to an empty menu only: a second press must not add them twice.
   if ((await getMenu(getPool(), auth.active.establishmentId)).length > 0) return { message: "المنيو فيه أقسام بالفعل" };
   for (const nameAr of BUSINESS[auth.active.businessKind].sections) await createSection(getPool(), auth.active.establishmentId, { nameAr, nameEn: null });
@@ -262,6 +285,8 @@ export async function pasteItemsAction(_: ActionState, formData: FormData): Prom
 
 export async function togglePublishedAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const id = idSchema.safeParse(formData.get("itemId"));
   if (!id.success) return { message: "صنف غير معروف" };
   const publish = formData.get("publish") === "1";
@@ -274,6 +299,8 @@ export async function togglePublishedAction(_: ActionState, formData: FormData):
 /** Publishes every draft whose price does not need review; those stay drafts. */
 export async function publishAllAction(): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const result = await publishAllDrafts(getPool(), auth.active.establishmentId);
   refresh();
   if (result.published === 0 && result.leftNeedingReview === 0) return { ok: true, message: "لا مسودات للنشر." };
@@ -287,6 +314,8 @@ export async function publishAllAction(): Promise<ActionState> {
 
 export async function toggleSoldOutAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const id = idSchema.safeParse(formData.get("itemId"));
   if (!id.success) return { message: "صنف غير معروف" };
   const ok = await setItemSoldOut(getPool(), auth.active.establishmentId, id.data, formData.get("soldOut") === "1");
@@ -435,6 +464,8 @@ export async function removeItemPhotoAction(_: ActionState, formData: FormData):
  */
 export async function confirmPricesAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const entries: { itemId: string; price: string }[] = [];
   let skipped = 0;
   for (const [name, value] of formData.entries()) {

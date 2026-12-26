@@ -38,6 +38,8 @@ import { enqueueTicketEvent } from "./webhooks";
 
 /** Orders one branch may have waiting for acceptance. More than this is a flood, not a rush. */
 export const MAX_UNACCEPTED = 60;
+/** An order nobody accepted for this long is over: it stops counting, and the hourly job cancels it. */
+export const UNANSWERED_HOURS = 12;
 export const MAX_WAIT_MINUTES = 180;
 
 const SLUG = /^[a-z0-9][a-z0-9-]{2,39}$/;
@@ -230,7 +232,9 @@ async function placeInShop(client: PoolClient, establishmentId: string, input: P
     if (!table) return { ok: false, reason: "bad_table" };
   }
 
-  const open = await client.query<{ n: number }>("select count(*)::int as n from tickets where branch_id = $1 and status = 'placed'", [branch.id]);
+  const open = await client.query<{ n: number }>(`select count(*)::int as n from tickets where branch_id = $1 and status = 'placed' and created_at > now() - interval '${UNANSWERED_HOURS} hours'`,
+    [branch.id],
+  );
   if (open.rows[0].n >= MAX_UNACCEPTED) return { ok: false, reason: "busy" };
 
   const lines: CartLine[] = input.lines.map((line) => ({ ...line, addonIds: [...new Set(line.addonIds)] }));

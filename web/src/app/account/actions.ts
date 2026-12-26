@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionState } from "@/components/action-form";
-import { requireUser } from "@/server/dal";
+import { isDemoVisitor, requireUser } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { clearSessionCookie } from "@/server/session-cookie";
 import { closeAccount, leaveShop } from "@/server/staff";
@@ -22,6 +22,7 @@ export async function leaveShopAction(_: ActionState, formData: FormData): Promi
 
 export async function closeAccountAction(): Promise<ActionState> {
   const auth = await requireUser();
+  if (isDemoVisitor(auth)) return { message: "هذا الإجراء مغلق في النسخة التجريبية." };
   if (!(await closeAccount(getPool(), auth.userId))) return { message: "اخرج من كل المنشآت أولاً." };
   await clearSessionCookie();
   redirect("/");

@@ -72,6 +72,8 @@ export async function addStaffAction(_: AddStaffState, formData: FormData): Prom
 
 export async function updateStaffAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   const input = z
     .object({ userId: z.uuid(), role: z.enum(["branch_manager", "cashier"]), branchId: z.uuid() })
     .safeParse({ userId: formData.get("userId"), role: formData.get("role"), branchId: formData.get("branchId") });
@@ -84,6 +86,8 @@ export async function updateStaffAction(_: ActionState, formData: FormData): Pro
 
 export async function removeStaffAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireManager();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   const id = z.uuid().safeParse(formData.get("userId"));
   if (!id.success) return { message: "عضو غير معروف" };
   if (!(await mayManage(auth, id.data))) return notYours;
@@ -94,6 +98,8 @@ export async function removeStaffAction(_: ActionState, formData: FormData): Pro
 
 export async function saveBranchAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   const input = branchInputSchema.safeParse({
     name: formData.get("name"),
     timezone: formData.get("timezone"),
@@ -132,11 +138,14 @@ export async function closeBranchAction(_: ActionState, formData: FormData): Pro
 
 export async function reopenBranchAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const id = z.uuid().safeParse(formData.get("branchId"));
   if (!id.success) return { message: "الفرع غير موجود" };
   const done = await reopenBranch(getPool(), auth.active.establishmentId, id.data, auth.userId);
   refresh();
-  return done ? { ok: true } : { message: "الفرع غير موجود" };
+  if (done === "ok") return { ok: true };
+  return { message: done === "too_many" ? "وصلت حد الفروع في باقتك. أغلق فرعاً آخر أولاً." : "الفرع غير موجود" };
 }
 
 export type LookupLocationState = { ok: boolean; message: string; suggestion?: LocationSuggestion };

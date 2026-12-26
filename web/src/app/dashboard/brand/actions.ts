@@ -8,6 +8,8 @@ import { getPool } from "@/server/db/pool";
 
 export async function setBrandColorAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   if (formData.get("useDefault") === "1") {
     await setBrandColor(getPool(), auth.active.establishmentId, null);
     refresh();
@@ -57,6 +59,8 @@ export async function setTaglineAction(_: ActionState, formData: FormData): Prom
 /** How the menu page looks: a layout and a light or dark look, both from fixed lists. */
 export async function setMenuStyleAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const style = menuStyleSchema.safeParse({ layout: formData.get("layout"), theme: formData.get("theme") });
   if (!style.success) return { message: "اختر شكلاً ومظهراً من القائمة" };
   await setMenuStyle(getPool(), auth.active.establishmentId, style.data);

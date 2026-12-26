@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { BagIcon, CarIcon, PhoneOffIcon, PrintIcon, TableIcon } from "@/components/icons";
 import { formatPrice } from "@/lib/price";
+import { REJECT_REASONS } from "@/lib/reasons";
 import type { BoardTicket } from "@/server/tickets";
 import { ticketTransitionAction } from "./actions";
 import { Elapsed } from "./elapsed";
@@ -19,7 +20,6 @@ function Move({ ticket, to, children, look = "secondary", confirm, confirmLabel 
 }
 
 const TYPE = { pickup: "استلام", car: "للسيارة" } as const;
-const REASONS = ["نفد صنف من طلبك", "الطلبات كثيرة الآن", "نقفل بعد قليل", "لم نتمكن من التحقق من الطلب"];
 
 /** Whether the customer will hear that the order is ready, said only when somebody has to do something about it. */
 function PhoneNote({ ticket }: { ticket: BoardTicket }) {
@@ -126,7 +126,7 @@ export function OrderCard({ ticket: t }: { ticket: BoardTicket }) {
                 <label className="flex flex-col gap-1">
                   <span className="text-sm">السبب، ويظهر للعميل</span>
                   <select name="reason" className="input">
-                    {REASONS.map((reason) => (
+                    {REJECT_REASONS.map((reason) => (
                       <option key={reason}>{reason}</option>
                     ))}
                   </select>

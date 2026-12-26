@@ -50,8 +50,9 @@ export async function addTables(pool: Pool, establishmentId: string, branchId: s
 export async function removeTable(pool: Pool, establishmentId: string, branchId: string, tableId: string): Promise<boolean> {
   return withDbContext(pool, { establishmentId }, async (client) => {
     const { rowCount } = await client.query("update dining_tables set removed_at = now() where id = $1 and branch_id = $2 and removed_at is null", [tableId, branchId]);
+    if (rowCount !== 1) return false;
     await client.query("update service_calls set done_at = now() where table_id = $1 and done_at is null", [tableId]);
-    return rowCount === 1;
+    return true;
   });
 }
 

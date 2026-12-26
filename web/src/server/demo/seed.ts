@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { MemberRole } from "../auth/sessions";
 import { withDbContext } from "../db/tenant";
+import { overPublicLimit } from "../public-rate";
 import { DEMO_SHOPS, type DemoKey, type DemoShop } from "./data";
 import { DEMO_CARDS, liveOrders, pastOrders, type DemoOrder } from "./history";
 
@@ -38,11 +39,26 @@ const demoEmail = (slug: string, role: DemoRole) => `${role}@${slug}.invalid`;
 /** Older than this without anyone working in it, a demo shop is put back before the next visitor sees it. */
 const STALE_MINUTES = 45;
 
-async function createShop(pool: Pool, shop: DemoShop): Promise<void> {
-  const establishmentId = demoId(shop.slug, "shop");
-  const users = await Promise.all(
+type DemoUser = { role: DemoRole; id: string };
+const demoUsers = (pool: Pool, shop: DemoShop): Promise<DemoUser[]> =>
+  Promise.all(
     (["owner", "cashier"] as const).map(async (role) => ({ role, id: (await pool.query<{ id: string }>("select auth_upsert_user($1) as id", [demoEmail(shop.slug, role)])).rows[0].id })),
   );
+
+/** The shop's two shared accounts, exactly: put back if one is missing or was changed. */
+async function writeMembers(client: PoolClient, establishmentId: string, shop: DemoShop, users: DemoUser[]): Promise<void> {
+  await client.query("delete from memberships where establishment_id = $1 and not (user_id = any($2::uuid[]))", [establishmentId, users.map((u) => u.id)]);
+  for (const user of users) {
+    await client.query(
+      `insert into memberships (establishment_id, user_id, role, branch_id) values ($1, $2, $3, $4)
+       on conflict (establishment_id, user_id) do update set role = excluded.role, branch_id = excluded.branch_id`,
+      [establishmentId, user.id, user.role, user.role === "owner" ? null : demoId(shop.slug, "branch:main")],
+    );
+  }
+}
+
+async function createShop(pool: Pool, shop: DemoShop, users: DemoUser[]): Promise<void> {
+  const establishmentId = demoId(shop.slug, "shop");
   await withDbContext(pool, { establishmentId }, async (client) => {
     await client.query("select pg_advisory_xact_lock(hashtextextended('demo:' || $1, 0))", [establishmentId]);
     const created = await client.query("insert into establishments (id, name, slug, business_kind, is_demo) values ($1, $2, $3, $4, true) on conflict (id) do nothing", [
@@ -53,14 +69,7 @@ async function createShop(pool: Pool, shop: DemoShop): Promise<void> {
     ]);
     if (created.rowCount !== 1) return;
     await writeBranches(client, establishmentId, shop);
-    for (const user of users) {
-      await client.query("insert into memberships (establishment_id, user_id, role, branch_id) values ($1, $2, $3, $4)", [
-        establishmentId,
-        user.id,
-        user.role,
-        user.role === "owner" ? null : demoId(shop.slug, "branch:main"),
-      ]);
-    }
+    await writeMembers(client, establishmentId, shop, users);
   });
 }
 
@@ -71,7 +80,8 @@ async function writeBranches(client: PoolClient, establishmentId: string, shop: 
       `insert into branches (id, establishment_id, name, district, city, orders_enabled, order_types, prep_minutes, hours)
        values ($1, $2, $3, $4, $5, true, $6, $7, null)
        on conflict (id) do update set name = excluded.name, district = excluded.district, city = excluded.city, orders_enabled = true,
-         order_types = excluded.order_types, prep_minutes = excluded.prep_minutes, hours = null, auto_accept = false, orders_paused_until = null, closed_at = null`,
+         order_types = excluded.order_types, prep_minutes = excluded.prep_minutes, hours = null, auto_accept = false, orders_paused_until = null, closed_at = null,
+         timezone = 'Asia/Riyadh', business_day_starts_at = '04:00'`,
       [demoId(shop.slug, `branch:${b.key}`), establishmentId, b.name, b.district, b.city, b.orderTypes, b.prepMinutes],
     );
   }
@@ -155,7 +165,6 @@ async function writeSettings(client: PoolClient, establishmentId: string, shop: 
   );
   await writeBranches(client, establishmentId, shop);
   await client.query("update branches set closed_at = now(), orders_enabled = false where establishment_id = $1 and closed_at is null and not (id = any($2::uuid[]))", [establishmentId, branchIds]);
-  await client.query("update memberships set role = 'cashier', branch_id = $2 where establishment_id = $1 and role <> 'owner'", [establishmentId, branchIds[0]]);
 
   const tables = shop.branches.flatMap((b) =>
     b.tables.map((label) => ({ id: demoId(shop.slug, `table:${b.key}:${label}`), branch_id: demoId(shop.slug, `branch:${b.key}`), label, code: demoTableCode(shop.slug, b.key, label) })),
@@ -284,25 +293,27 @@ async function writeOrders(client: PoolClient, establishmentId: string, shop: De
 }
 
 /** Puts a demo shop back to its start: menu, settings, tables, screens, a month of orders, and orders being prepared now. */
-export async function resetDemo(pool: Pool, key: DemoKey, options: { onlyIfStale?: boolean } = {}): Promise<boolean> {
+export async function resetDemo(pool: Pool, key: DemoKey, options: { onlyIfStale?: boolean; minGapSeconds?: number } = {}): Promise<boolean> {
   const shop = DEMO_SHOPS[key];
   const establishmentId = demoId(shop.slug, "shop");
-  await createShop(pool, shop);
+  const users = await demoUsers(pool, shop);
+  await createShop(pool, shop, users);
   return withDbContext(pool, { establishmentId }, async (client) => {
     await client.query("select pg_advisory_xact_lock(hashtextextended('demo:' || $1, 0))", [establishmentId]);
     // Somebody may be showing the shop right now: it is stale only when nothing has happened in it for a while.
-    const { rows } = await client.query<{ stale: boolean }>(
-      `select e.demo_reset_at is null or (
+    const { rows } = await client.query<{ stale: boolean; just_reset: boolean }>(
+      `select coalesce(e.demo_reset_at > now() - make_interval(secs => $3), false) as just_reset, e.demo_reset_at is null or (
                 e.demo_reset_at < now() - make_interval(mins => $2)
                 and not exists (select 1 from tickets t where greatest(t.created_at, t.accepted_at, t.ready_at, t.handed_over_at, t.cancelled_at) > greatest(e.demo_reset_at, now() - make_interval(mins => $2)))
               ) as stale
        from establishments e where e.id = $1 and e.is_demo`,
-      [establishmentId, STALE_MINUTES],
+      [establishmentId, STALE_MINUTES, options.minGapSeconds ?? 0],
     );
     if (!rows[0]) throw new Error("the demo shop's id belongs to a shop that is not a demo");
-    if (options.onlyIfStale && !rows[0].stale) return false;
+    if ((options.onlyIfStale && !rows[0].stale) || rows[0].just_reset) return false;
     await client.query("select reset_demo_activity($1)", [establishmentId]);
     await writeSettings(client, establishmentId, shop);
+    await writeMembers(client, establishmentId, shop, users);
     await writeMenu(client, establishmentId, shop);
     await writeOrders(client, establishmentId, shop);
     return true;
@@ -335,14 +346,27 @@ export function demoLinks(key: DemoKey) {
   };
 }
 
-/** For the hourly job: a demo shop left as visitors changed it goes back to its start once a day. Never creates one. */
+/**
+ * For the hourly job: every demo shop goes back to its start at four in the
+ * morning in Riyadh, used or not, so nothing a visitor wrote stays for a day.
+ * One that missed its night is done at the next hour. Never creates a shop.
+ */
 export async function resetDemosDaily(pool: Pool): Promise<number> {
   let done = 0;
   for (const key of Object.keys(DEMO_SHOPS) as DemoKey[]) {
     const { rows } = await withDbContext(pool, { establishmentId: demoId(DEMO_SHOPS[key].slug, "shop") }, (client) =>
-      client.query("select 1 from establishments where is_demo and demo_reset_at < now() - interval '24 hours'"),
+      client.query(
+        `select 1 from establishments where is_demo and (demo_reset_at < now() - interval '26 hours'
+           or (extract(hour from now() at time zone 'Asia/Riyadh') = 4 and demo_reset_at < now() - interval '1 hour'))`,
+      ),
     );
-    if (rows.length > 0 && (await resetDemo(pool, key, { onlyIfStale: true }))) done++;
+    if (rows.length > 0 && (await resetDemo(pool, key))) done++;
   }
   return done;
+}
+
+/** Counts a visitor's entry into a demo shop; false when it is one too many. */
+export async function mayEnterDemo(pool: Pool, key: DemoKey, visitor: (establishmentId: string) => Buffer): Promise<boolean> {
+  const establishmentId = demoId(DEMO_SHOPS[key].slug, "shop");
+  return withDbContext(pool, { establishmentId }, async (client) => !(await overPublicLimit(client, establishmentId, "demo", visitor(establishmentId))));
 }

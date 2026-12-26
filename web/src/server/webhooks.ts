@@ -229,6 +229,11 @@ export async function disableWebhookEndpoint(pool: Pool, establishmentId: string
  * endpoints only. The payload leaves out the customer's name and note.
  */
 export async function enqueueTicketEvent(client: PoolClient, ticketId: string, type: WebhookEventType): Promise<void> {
+  if ((await queueTicketEvent(client, ticketId, type)) > 0) afterCommit(client, wakeBackgroundWork);
+}
+
+/** The rows alone, for the background worker, which runs what is due by itself. Returns how many were queued. */
+export async function queueTicketEvent(client: PoolClient, ticketId: string, type: WebhookEventType): Promise<number> {
   const queued = await client.query(
     `insert into webhook_deliveries (establishment_id, endpoint_id, event_type, payload)
      select t.establishment_id, e.id, $2,
@@ -242,5 +247,5 @@ export async function enqueueTicketEvent(client: PoolClient, ticketId: string, t
      where t.id = $1`,
     [ticketId, type],
   );
-  if ((queued.rowCount ?? 0) > 0) afterCommit(client, wakeBackgroundWork);
+  return queued.rowCount ?? 0;
 }

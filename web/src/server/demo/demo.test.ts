@@ -6,7 +6,8 @@ import { getReport } from "../reports";
 import { getScreenView, listTodayTickets } from "../tickets";
 import { listTables } from "../tables";
 import { DEMO_SHOPS, type DemoKey } from "./data";
-import { demoId, demoLinks, demoUser, resetDemo, resetDemosDaily } from "./seed";
+import { PUBLIC_LIMITS } from "../public-rate";
+import { demoId, demoLinks, demoUser, mayEnterDemo, resetDemo, resetDemosDaily } from "./seed";
 
 let app: Pool;
 beforeAll(() => {
@@ -52,6 +53,28 @@ describe.each(Object.keys(DEMO_SHOPS) as DemoKey[])("the %s demo", (key) => {
     expect(await getScreenView(app, demoLinks(key).waiting.slice("/s/".length))).not.toBeNull();
   });
 
+  it("gets its cashier back, its branch settings, and a clean log", async () => {
+    await withDbContext(app, { establishmentId: id }, async (client) => {
+      await client.query("delete from memberships where establishment_id = $1 and role = 'cashier'", [id]);
+      await client.query("update branches set timezone = 'Africa/Cairo', business_day_starts_at = '09:00' where establishment_id = $1", [id]);
+      await client.query("update menu_items set price = price + 1 where establishment_id = $1", [id]);
+    });
+    expect(await demoUser(app, key, "cashier")).toBeNull();
+    await resetDemo(app, key);
+    expect(await demoUser(app, key, "cashier")).not.toBeNull();
+    const { rows } = await withDbContext(app, { establishmentId: id }, (client) =>
+      client.query("select (select count(*)::int from audit_events where action = 'item.price_changed' and details->>'name' = 'عبث') as visitor_words, (select array_agg(distinct timezone) from branches where closed_at is null) as zones"),
+    );
+    expect(rows[0]).toEqual({ visitor_words: 0, zones: ["Asia/Riyadh"] });
+  });
+
+  it("is rewritten at most once a minute by its button, and entered a limited number of times", async () => {
+    expect(await resetDemo(app, key, { minGapSeconds: 60 })).toBe(false);
+    const visitor = () => Buffer.alloc(32, key);
+    for (let i = 0; i < PUBLIC_LIMITS.demo; i++) expect(await mayEnterDemo(app, key, visitor)).toBe(true);
+    expect(await mayEnterDemo(app, key, visitor)).toBe(false);
+  });
+
   it("is not pulled away from somebody who is showing it", async () => {
     expect(await resetDemo(app, key, { onlyIfStale: true })).toBe(false);
   });
@@ -59,7 +82,7 @@ describe.each(Object.keys(DEMO_SHOPS) as DemoKey[])("the %s demo", (key) => {
   it("goes back to its start once a day", async () => {
     expect(await resetDemosDaily(app)).toBe(0);
     await withDbContext(app, { establishmentId: id }, async (client) => {
-      await client.query("update establishments set demo_reset_at = now() - interval '25 hours' where id = $1", [id]);
+      await client.query("update establishments set demo_reset_at = now() - interval '27 hours' where id = $1", [id]);
       await client.query("select reset_demo_activity($1)", [id]);
     });
     expect(await resetDemosDaily(app)).toBe(1);

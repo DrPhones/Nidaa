@@ -1,14 +1,14 @@
 import { createHmac } from "node:crypto";
 import type { PoolClient } from "pg";
 
-export type PublicAction = "order" | "call" | "card" | "promo";
+export type PublicAction = "order" | "call" | "card" | "promo" | "demo";
 
 /**
  * How many of each action one visitor may make in one shop per ten minutes.
  * Generous on purpose: everyone in a cafe shares its Wi-Fi address, so the
  * limit stops a script, not a busy evening.
  */
-export const PUBLIC_LIMITS: Record<PublicAction, number> = { order: 40, call: 60, card: 30, promo: 60 };
+export const PUBLIC_LIMITS: Record<PublicAction, number> = { order: 40, call: 60, card: 30, promo: 60, demo: 30 };
 
 /** A keyed hash of the visitor's address, different in every shop. The address itself is never stored. */
 export function visitorKey(secret: Buffer, establishmentId: string, ip: string | null): Buffer {

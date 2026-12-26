@@ -64,6 +64,15 @@ export function blockedReason(auth: ActiveAuth, reachesOutside = false): string 
   return null;
 }
 
+/**
+ * Someone who came in through a demo shop. Everybody shares those accounts and
+ * no e-mail was ever checked, so they may not make a shop or close the account.
+ * The address says it even if the membership is gone.
+ */
+export function isDemoVisitor(auth: AuthState): boolean {
+  return auth.email.endsWith(".invalid") || auth.memberships.some((m) => m.isDemo);
+}
+
 /** Platform administrators: people who run the whole service, not a shop. */
 export async function requirePlatformAdmin(): Promise<AuthState> {
   const auth = await requireUser();

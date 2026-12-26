@@ -50,6 +50,8 @@ function added(result: Awaited<ReturnType<typeof addTables>>): ActionState {
 
 export async function renameTableAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireManager();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const branchId = await branchOf(auth, formData);
   const id = z.uuid().safeParse(formData.get("tableId"));
   const name = label.safeParse(formData.get("label"));
@@ -63,6 +65,8 @@ export async function renameTableAction(_: ActionState, formData: FormData): Pro
 
 export async function removeTableAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireManager();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const branchId = await branchOf(auth, formData);
   const id = z.uuid().safeParse(formData.get("tableId"));
   if (!branchId || !id.success) return gone;

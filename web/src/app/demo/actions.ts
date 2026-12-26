@@ -8,8 +8,9 @@ import { createSession, setActiveEstablishment } from "@/server/auth/sessions";
 import { getAuth, requireActive } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { DEMO_SHOPS, type DemoKey } from "@/server/demo/data";
-import { demoUser, resetDemo } from "@/server/demo/seed";
+import { demoUser, mayEnterDemo, resetDemo } from "@/server/demo/seed";
 import { writeSessionCookie } from "@/server/session-cookie";
+import { currentVisitor } from "@/server/visitor";
 
 const entry = z.object({ shop: z.enum(["restaurant", "cafe"]), role: z.enum(["owner", "cashier"]) });
 
@@ -26,6 +27,7 @@ export async function enterDemoAction(_: ActionState, formData: FormData): Promi
   }
   const pool = getPool();
   await resetDemo(pool, input.data.shop, { onlyIfStale: true });
+  if (!(await mayEnterDemo(pool, input.data.shop, await currentVisitor()))) return { message: "دخلت مرات كثيرة. حاول بعد عشر دقائق." };
   const user = await demoUser(pool, input.data.shop, input.data.role);
   if (!user) return { message: "نسخة العرض غير متاحة الآن. حاول بعد قليل." };
   const session = await createSession(pool, user.userId);
@@ -38,7 +40,8 @@ export async function resetDemoAction(): Promise<ActionState> {
   const { active } = await requireActive();
   const key = (Object.keys(DEMO_SHOPS) as DemoKey[]).find((k) => DEMO_SHOPS[k].slug === active.establishmentSlug);
   if (!active.isDemo || !key) return { message: "هذه ليست نسخة عرض" };
-  await resetDemo(getPool(), key);
+  // Rewriting a month of orders is real work: once a minute is enough for a showing.
+  if (!(await resetDemo(getPool(), key, { minGapSeconds: 60 }))) return { message: "أُعيد ضبطها قبل لحظات. حاول بعد دقيقة." };
   refresh();
   return { ok: true, message: "رجعت نسخة العرض لبدايتها." };
 }

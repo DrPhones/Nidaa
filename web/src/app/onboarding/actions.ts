@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { setActiveEstablishment } from "@/server/auth/sessions";
-import { requireUser } from "@/server/dal";
+import { isDemoVisitor, requireUser } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { createEstablishment, newEstablishmentSchema } from "@/server/establishments";
 import { readSessionToken } from "@/server/session-cookie";
@@ -24,6 +24,7 @@ function text(formData: FormData, name: string): string {
 export async function createEstablishmentAction(_: OnboardingState, formData: FormData): Promise<OnboardingState> {
   const auth = await requireUser();
   const values = { name: text(formData, "name"), slug: text(formData, "slug"), branchName: text(formData, "branchName"), kind: text(formData, "kind") };
+  if (isDemoVisitor(auth)) return { message: "أنت داخل بنسخة العرض. اخرج منها ثم سجّل ببريدك لتنشئ محلك.", values };
   const parsed = newEstablishmentSchema.safeParse({
     name: values.name,
     slug: toLatinDigits(values.slug),

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ORDER_TYPES, type OrderType } from "@/lib/business-kind";
 import { openState, parseHours, type OpenState, type WeekHours } from "@/lib/hours";
 import { withDbContext } from "./db/tenant";
+import { atBranchLimit } from "./staff";
 
 /** How a branch takes online orders: on or off, which kinds, opening hours, and a pause for a rush. */
 
@@ -120,9 +121,14 @@ export async function closeBranch(pool: Pool, establishmentId: string, branchId:
   });
 }
 
-export async function reopenBranch(pool: Pool, establishmentId: string, branchId: string, actingUserId: string): Promise<boolean> {
-  return withDbContext(pool, { establishmentId, userId: actingUserId }, async (client) => {
+export type ReopenBranchResult = "ok" | "not_found" | "too_many";
+
+/** Opens a closed branch again, under the same lock and the same limit as adding one. */
+export async function reopenBranch(pool: Pool, establishmentId: string, branchId: string, actingUserId: string): Promise<ReopenBranchResult> {
+  return withDbContext(pool, { establishmentId, userId: actingUserId }, async (client): Promise<ReopenBranchResult> => {
+    await client.query("select pg_advisory_xact_lock(hashtextextended('branches:' || $1, 0))", [establishmentId]);
+    if (await atBranchLimit(client)) return "too_many";
     const { rowCount } = await client.query("update branches set closed_at = null where id = $1 and closed_at is not null", [branchId]);
-    return rowCount === 1;
+    return rowCount === 1 ? "ok" : "not_found";
   });
 }

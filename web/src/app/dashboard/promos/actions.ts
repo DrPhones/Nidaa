@@ -30,6 +30,8 @@ export async function createPromoAction(_: ActionState, formData: FormData): Pro
 
 export async function togglePromoAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const id = z.uuid().safeParse(formData.get("id"));
   if (!id.success) return { message: "كود غير معروف" };
   const done = await setPromoActive(getPool(), auth.active.establishmentId, id.data, formData.get("active") === "1");
@@ -39,6 +41,8 @@ export async function togglePromoAction(_: ActionState, formData: FormData): Pro
 
 export async function deletePromoAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const id = z.uuid().safeParse(formData.get("id"));
   if (!id.success) return { message: "كود غير معروف" };
   const done = await deletePromo(getPool(), auth.active.establishmentId, id.data);

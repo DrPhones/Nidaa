@@ -10,7 +10,8 @@ export const MAX_BRANCHES = 20;
 export type StaffRole = "branch_manager" | "cashier";
 
 export const staffInputSchema = z.object({
-  email: emailSchema,
+  // .invalid never receives mail: those are the demo shops' shared accounts.
+  email: emailSchema.refine((email) => !email.endsWith(".invalid"), "اكتب بريداً حقيقياً يصل إليه رمز الدخول"),
   role: z.enum(["branch_manager", "cashier"]),
   branchId: z.uuid("اختر الفرع"),
 });
@@ -197,15 +198,20 @@ export async function listBranchDetails(pool: Pool, establishmentId: string): Pr
   });
 }
 
+/** Whether the shop has as many open branches as its plan allows. Call it holding the branch lock. */
+export async function atBranchLimit(client: PoolClient): Promise<boolean> {
+  const { rows } = await client.query<{ n: number; allowed: number | null }>(
+    `select (select count(*)::int from branches where closed_at is null) as n,
+            (select p.max_branches from subscriptions s join plans p on p.id = s.plan_id) as allowed`,
+  );
+  return rows[0].n >= (rows[0].allowed ?? MAX_BRANCHES);
+}
+
 export async function addBranch(pool: Pool, establishmentId: string, input: BranchInput): Promise<SaveBranchResult> {
   if (!(await validTimezone(pool, input.timezone))) return { ok: false, reason: "bad_timezone" };
   return withDbContext(pool, { establishmentId }, async (client): Promise<SaveBranchResult> => {
     await lockBranches(client, establishmentId);
-    const { rows: count } = await client.query<{ n: number; allowed: number | null }>(
-      `select (select count(*)::int from branches where closed_at is null) as n,
-              (select p.max_branches from subscriptions s join plans p on p.id = s.plan_id) as allowed`,
-    );
-    if (count[0].n >= (count[0].allowed ?? MAX_BRANCHES)) return { ok: false, reason: "too_many" };
+    if (await atBranchLimit(client)) return { ok: false, reason: "too_many" };
     if (await nameTaken(client, input.name, null)) return { ok: false, reason: "duplicate_name" };
     const { rows } = await client.query<{ id: string }>(
       `insert into branches (establishment_id, name, timezone, business_day_starts_at) values ($1, $2, $3, $4::time)

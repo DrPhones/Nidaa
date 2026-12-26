@@ -33,14 +33,14 @@ async function screenLink(token: string) {
 
 export async function createScreenAction(_: CreateScreenState, formData: FormData): Promise<CreateScreenState> {
   const auth = await requireManager();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const input = screenSchema.safeParse({
     branchId: formData.get("branchId"),
     kind: formData.get("kind"),
     name: formData.get("name"),
   });
   if (!input.success) return { message: input.error.issues[0]?.message ?? "بيانات غير صحيحة" };
-  const blocked = blockedReason(auth);
-  if (blocked) return { message: blocked };
   if (!(await mayUseBranch(auth, input.data.branchId))) return { message: "لا تملك صلاحية على هذا الفرع" };
   const result = await createScreen(getPool(), auth.active.establishmentId, input.data);
   refresh();
@@ -52,6 +52,8 @@ export async function createScreenAction(_: CreateScreenState, formData: FormDat
 /** A new link for a screen whose link was lost or leaked; the old link stops working. */
 export async function newScreenLinkAction(_: ScreenLinkState, formData: FormData): Promise<ScreenLinkState> {
   const auth = await requireManager();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const id = z.uuid().safeParse(formData.get("screenId"));
   if (!id.success || !(await mayUseScreen(auth, id.data))) return { message: "الشاشة غير موجودة" };
   const result = await newScreenLink(getPool(), auth.active.establishmentId, id.data);

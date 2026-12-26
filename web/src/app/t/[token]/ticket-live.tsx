@@ -6,6 +6,7 @@ import { CarIcon, CheckIcon } from "@/components/icons";
 import type { OrderType } from "@/lib/business-kind";
 import { CUSTOMER_TEXT, type CustomerText } from "@/lib/customer-text";
 import type { Lang } from "@/lib/i18n";
+import { UNANSWERED_REASON, reasonIn } from "@/lib/reasons";
 import type { TicketStatus } from "@/server/tickets";
 import { LoyaltyBox } from "./loyalty-box";
 import { initialPushState, registerSubscription, type PushState } from "./push-state";
@@ -225,7 +226,7 @@ export function TicketLive({
         </p>
         <Steps status={status} online={online} t={t} />
         {status === "waiting" && time && <p className="text-zinc-700">{t.expected(time)}</p>}
-        {status === "cancelled" && live.cancelReason && <p className="max-w-sm text-zinc-700">{t.shopSaid(live.cancelReason)}</p>}
+        {status === "cancelled" && live.cancelReason && <p className="max-w-sm text-zinc-700">{live.cancelReason === UNANSWERED_REASON ? reasonIn(lang, live.cancelReason) : t.shopSaid(reasonIn(lang, live.cancelReason))}</p>}
         {online && !["cancelled", "handed_over"].includes(status) && <p className="text-sm font-medium text-zinc-700">{live.paid ? t.paid : t.unpaid}</p>}
 
         {orderType === "car" && (status === "waiting" || ready) && (

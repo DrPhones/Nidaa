@@ -6,6 +6,7 @@ import { z } from "zod";
 import { blockedReason, mayUseBranch, requireActive } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { integerField, normalizeDecimalInput } from "@/lib/digits";
+import { REJECT_REASONS } from "@/lib/reasons";
 import { pauseOrders } from "@/server/branch-settings";
 import { appUrl } from "@/server/http";
 import { acceptOrder, setPaid } from "@/server/orders";
@@ -57,8 +58,6 @@ export async function createTicketAction(_: CreateTicketState, formData: FormDat
   return { ok: true, link, qrDataUrl, number: result.ticket.number, ticketId: result.ticket.id };
 }
 
-const REJECT_REASONS = ["نفد صنف من طلبك", "الطلبات كثيرة الآن", "نقفل بعد قليل", "لم نتمكن من التحقق من الطلب"] as const;
-
 const moveSchema = z.object({
   ticketId: z.uuid(),
   branchId: z.uuid(),
@@ -99,6 +98,8 @@ export async function ticketTransitionAction(_: TicketActionState, formData: For
 
 export async function finishCallAction(_: TicketActionState, formData: FormData): Promise<TicketActionState> {
   const auth = await requireActive();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const input = z.object({ callId: z.uuid(), branchId: z.uuid() }).safeParse({ callId: formData.get("callId"), branchId: formData.get("branchId") });
   if (!input.success || !(await mayUseBranch(auth, input.data.branchId))) return refusal;
   await finishCall(getPool(), auth.active.establishmentId, input.data.branchId, input.data.callId);
@@ -109,6 +110,8 @@ export async function finishCallAction(_: TicketActionState, formData: FormData)
 /** The kitchen is full: stops new orders from phones for a while. Any member of the branch may, because it cannot wait for the owner. */
 export async function pauseOrdersAction(_: TicketActionState, formData: FormData): Promise<TicketActionState> {
   const auth = await requireActive();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
   const input = z.object({ branchId: z.uuid(), minutes: z.enum(["0", "20", "60", "720"]) }).safeParse({ branchId: formData.get("branchId"), minutes: formData.get("minutes") });
   if (!input.success || !(await mayUseBranch(auth, input.data.branchId))) return refusal;
   await pauseOrders(getPool(), auth.active.establishmentId, input.data.branchId, Number(input.data.minutes) || null);

@@ -1,18 +1,8 @@
 import { Pool } from "pg";
 import { WebPusher } from "../src/server/web-pusher";
-import { clearOldRatingComments } from "../src/server/ratings";
 import { HttpsWebhookSender } from "../src/server/webhook-sender";
 import { loadWebhookKey } from "../src/server/webhooks";
-import {
-  clearExpiredApiRecords,
-  clearOldAuthRecords,
-  clearOldTicketPii,
-  clearOldWebhookDeliveries,
-  clearPublicRecords,
-  deliverDueWebhooks,
-  eraseLeavingShops,
-  processDueJobs,
-} from "../src/server/worker";
+import { deliverDueWebhooks, processDueJobs, runHourlyCleanup } from "../src/server/worker";
 
 // Usage: WORKER_DATABASE_URL=postgres://nidaa_worker:...@host/nidaa VAPID_*=... npm run worker
 const connectionString = process.env.WORKER_DATABASE_URL;
@@ -34,15 +24,7 @@ async function pushLoop(): Promise<void> {
     try {
       const handled = await processDueJobs(pool, pusher);
       if (Date.now() - lastCleanup > 60 * 60 * 1000) {
-        const cleared = await clearOldTicketPii(pool);
-        if (cleared > 0) console.info(`cleared customer data from ${cleared} old tickets`);
-        await clearExpiredApiRecords(pool);
-        await clearOldAuthRecords(pool);
-        await clearOldWebhookDeliveries(pool);
-        await clearOldRatingComments(pool);
-        await clearPublicRecords(pool);
-        const erased = await eraseLeavingShops(pool);
-        if (erased > 0) console.info(`erased ${erased} shops whose owners asked 30 days ago`);
+        await runHourlyCleanup(pool);
         lastCleanup = Date.now();
       }
       // Poll fast while there is work, otherwise once a second.
