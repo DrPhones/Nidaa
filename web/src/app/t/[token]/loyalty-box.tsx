@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { CustomerText } from "@/lib/customer-text";
 
 type CardState = { cardUrl: string; stamps: number; pending: number; rewardsAvailable: number };
 
@@ -16,10 +17,12 @@ export function LoyaltyBox({
   slug,
   program,
   collected,
+  t,
 }: {
   token: string;
   slug: string;
-  program: { stampsRequired: number; reward: string };
+  program: { kind: "stamps" | "points"; stampsRequired: number; reward: string };
+  t: CustomerText;
   /** The order has been handed over (live from the order page): its stamp now counts. */
   collected: boolean;
 }) {
@@ -74,43 +77,43 @@ export function LoyaltyBox({
 
   if (state === "not_eligible") return null;
   return (
-    <section className="flex w-full max-w-sm flex-col items-center gap-2 rounded-2xl border border-zinc-200 bg-white p-4 text-center">
-      <p className="font-semibold">بطاقة الأختام</p>
+    <section className="flex w-full flex-col items-center gap-2 rounded-2xl border border-zinc-200 bg-white p-4 text-center">
+      <p className="font-semibold">{t.card[program.kind]}</p>
       <p className="text-sm text-zinc-600">
-        {program.stampsRequired} أختام = {program.reward}
+        {t.cardOffer[program.kind](program.stampsRequired, program.reward)}
       </p>
       {card ? (
         <>
           <p className="text-lg font-bold" aria-live="polite">
-            {card.stamps} من {program.stampsRequired}
+            {t.progress(card.stamps, program.stampsRequired)}
             {card.pending > 0 && (
-              <span className="text-sm font-normal text-zinc-500">
+              <span className="text-sm font-normal text-zinc-600">
                 {" "}
-                (<bdi dir="ltr">+{card.pending}</bdi> بعد الاستلام)
+                (<bdi dir="ltr">+{card.pending}</bdi> {t.pendingUnits})
               </span>
             )}
           </p>
-          {card.rewardsAvailable > 0 && <p className="text-emerald-700">لك مكافأة! اعرض بطاقتك على الكاشير.</p>}
+          {card.rewardsAvailable > 0 && <p className="text-emerald-700">{t.rewardReady}</p>}
           <a href={card.cardUrl} className="btn-link inline-flex min-h-11 items-center">
-            عرض بطاقتي
+            {t.viewCard}
           </a>
         </>
       ) : (
         <>
           <button onClick={() => link(null)} disabled={state === "working"} className="btn-secondary">
-            اجمع الأختام (مجاناً، بدون رقم جوال)
+            {t.collect[program.kind]}
           </button>
-          <p className="text-xs text-zinc-500">
-            بلا اسم ولا رقم، تُحفظ في هذا المتصفح، وتحذفها متى شئت.{" "}
+          <p className="text-xs text-zinc-600">
+            {t.collectHint}{" "}
             <a href="/privacy" className="underline">
-              الخصوصية
+              {t.privacy}
             </a>
           </p>
         </>
       )}
       {state === "error" && (
         <p role="alert" className="text-sm text-red-700">
-          تعذّر الاتصال، حاول مرة أخرى.
+          {t.networkError}
         </p>
       )}
     </section>

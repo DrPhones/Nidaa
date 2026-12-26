@@ -3,11 +3,24 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { ActionState } from "@/components/action-form";
-import { requireOwner } from "@/server/dal";
+import { BUSINESS } from "@/lib/business-kind";
+import { MAX_TABLE_ROWS, parseMenuTable } from "@/lib/menu-table";
+import { blockedReason, requireOwner } from "@/server/dal";
 import { ClaudeMenuExtractor } from "@/server/claude-menu-extractor";
 import { getPool } from "@/server/db/pool";
 import { ITEMS, SECTIONS, arabicCount, arabicNoun } from "@/lib/arabic-count";
 import { decimalField, integerField, normalizeDecimalInput } from "@/lib/digits";
+import {
+  addPastedItems,
+  createGroup,
+  deleteGroup,
+  groupInputSchema,
+  moveRow,
+  optionEditSchema,
+  updateGroup,
+  updateOption,
+  type Movable,
+} from "@/server/menu-options";
 import { MAX_ITEM_PHOTO_BYTES, MAX_ITEM_PHOTOS } from "@/server/images";
 import {
   MAX_IMAGE_BYTES,
@@ -23,6 +36,8 @@ import {
 } from "@/server/menu-import";
 import {
   MAX_ADDONS_PER_ITEM,
+  MAX_CHOICES_PER_GROUP,
+  MAX_GROUPS_PER_ITEM,
   MAX_SIZES_PER_ITEM,
   MAX_PRICES_PER_CONFIRM,
   addOption,
@@ -32,6 +47,7 @@ import {
   deleteItem,
   deleteOption,
   deleteSection,
+  getMenu,
   itemInputSchema,
   optionInputSchema,
   priceSchema,
@@ -62,6 +78,7 @@ function readItem(formData: FormData) {
     price: decimalField(formData.get("price")),
     calories: integerField(formData.get("calories")) ?? "",
     allergens: formData.getAll("allergens"),
+    badges: formData.getAll("badges"),
   });
 }
 
@@ -122,6 +139,8 @@ export async function updateItemAction(_: ActionState, formData: FormData): Prom
 
 export async function deleteItemAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   const id = idSchema.safeParse(formData.get("itemId"));
   if (!id.success) return { message: "صنف غير معروف" };
   const ok = await deleteItem(getPool(), auth.active.establishmentId, id.data);
@@ -134,16 +153,18 @@ export async function addOptionAction(_: ActionState, formData: FormData): Promi
   const input = optionInputSchema.safeParse({
     itemId: formData.get("itemId"),
     kind: formData.get("kind"),
+    groupId: formData.get("groupId"),
     nameAr: formData.get("nameAr"),
     nameEn: formData.get("nameEn") ?? "",
-    price: decimalField(formData.get("price")),
+    // A choice usually costs nothing extra, so an empty price there is zero.
+    price: decimalField(formData.get("price")) || (formData.get("kind") === "choice" ? "0" : ""),
   });
   if (!input.success) return { message: firstError(input.error) };
   const result = await addOption(getPool(), auth.active.establishmentId, input.data);
   refresh();
   if (result.ok) return { ok: true, message: "أُضيف" };
   if (result.reason === "too_many") {
-    return { message: `الحد ${MAX_SIZES_PER_ITEM} أحجام و${MAX_ADDONS_PER_ITEM} إضافة لكل صنف.` };
+    return { message: `الحد ${MAX_SIZES_PER_ITEM} أحجام و${MAX_ADDONS_PER_ITEM} إضافة لكل صنف، و${MAX_CHOICES_PER_GROUP} اختياراً لكل سؤال.` };
   }
   return { message: result.reason === "duplicate" ? "هذا الاسم موجود لهذا الصنف" : "الصنف غير موجود" };
 }
@@ -155,6 +176,88 @@ export async function deleteOptionAction(_: ActionState, formData: FormData): Pr
   const ok = await deleteOption(getPool(), auth.active.establishmentId, id.data);
   refresh();
   return ok ? { ok: true } : { message: "الخيار غير موجود" };
+}
+
+export async function updateOptionAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const id = idSchema.safeParse(formData.get("optionId"));
+  const input = optionEditSchema.safeParse({ nameAr: formData.get("nameAr"), nameEn: formData.get("nameEn"), price: decimalField(formData.get("price")) || "0" });
+  if (!id.success) return { message: "خيار غير معروف" };
+  if (!input.success) return { message: firstError(input.error) };
+  const result = await updateOption(getPool(), auth.active.establishmentId, id.data, input.data);
+  refresh();
+  if (result.ok) return { ok: true, message: "حُفظ" };
+  return { message: result.reason === "duplicate" ? "هذا الاسم موجود لهذا الصنف" : "الخيار غير موجود" };
+}
+
+/** Adds a question about the item, or changes one when `groupId` is given. */
+export async function saveGroupAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const input = groupInputSchema.safeParse({
+    nameAr: formData.get("nameAr"),
+    nameEn: formData.get("nameEn"),
+    required: formData.get("required") === "on",
+    maxChoices: integerField(formData.get("maxChoices")) || "1",
+  });
+  if (!input.success) return { message: firstError(input.error) };
+  const groupId = idSchema.safeParse(formData.get("groupId"));
+  const itemId = idSchema.safeParse(formData.get("itemId"));
+  if (!groupId.success && !itemId.success) return { message: "صنف غير معروف" };
+  const result = groupId.success
+    ? await updateGroup(getPool(), auth.active.establishmentId, groupId.data, input.data)
+    : await createGroup(getPool(), auth.active.establishmentId, itemId.data!, input.data);
+  refresh();
+  if (result.ok) return { ok: true, message: groupId.success ? "حُفظ" : "أُضيف السؤال. أضف اختياراته الآن." };
+  return { message: { not_found: "الصنف غير موجود", too_many: `الحد ${MAX_GROUPS_PER_ITEM} أسئلة لكل صنف`, duplicate: "هذا السؤال موجود لهذا الصنف" }[result.reason] };
+}
+
+export async function deleteGroupAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const id = idSchema.safeParse(formData.get("groupId"));
+  if (!id.success) return { message: "سؤال غير معروف" };
+  const ok = await deleteGroup(getPool(), auth.active.establishmentId, id.data);
+  refresh();
+  return ok ? { ok: true } : { message: "السؤال غير موجود" };
+}
+
+const MOVABLE = ["section", "item", "option", "group"] as const satisfies readonly Movable[];
+
+/** Moves a row one place on the page. Called from the arrows, which are plain buttons. */
+export async function moveAction(kind: Movable, id: string, direction: "up" | "down"): Promise<void> {
+  const auth = await requireOwner();
+  const input = z.object({ kind: z.enum(MOVABLE), id: z.uuid(), direction: z.enum(["up", "down"]) }).safeParse({ kind, id, direction });
+  if (!input.success) return;
+  await moveRow(getPool(), auth.active.establishmentId, input.data.kind, input.data.id, input.data.direction);
+  refresh();
+}
+
+/** The usual sections of this kind of shop, for an empty menu. */
+export async function addStarterSectionsAction(): Promise<ActionState> {
+  const auth = await requireOwner();
+  // Offered to an empty menu only: a second press must not add them twice.
+  if ((await getMenu(getPool(), auth.active.establishmentId)).length > 0) return { message: "المنيو فيه أقسام بالفعل" };
+  for (const nameAr of BUSINESS[auth.active.businessKind].sections) await createSection(getPool(), auth.active.establishmentId, { nameAr, nameEn: null });
+  refresh();
+  return { ok: true };
+}
+
+/** Items pasted from Excel, as drafts. All of them or none: a half-added list is hard to continue. */
+export async function pasteItemsAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
+  const text = formData.get("table");
+  if (typeof text !== "string" || text.trim() === "") return { message: "الصق الجدول أولاً" };
+  if (text.length > 400_000) return { message: `الجدول كبير. الصق حتى ${MAX_TABLE_ROWS} صنف في المرة.` };
+  const { rows, problems } = parseMenuTable(text);
+  if (problems.length > 0) {
+    const shown = problems.slice(0, 5).map((p) => `سطر ${p.row}: ${p.message}`);
+    return { message: `لم يُضف شيء. ${shown.join("، ")}${problems.length > 5 ? `، و${problems.length - 5} أخرى` : ""}` };
+  }
+  if (rows.length === 0) return { message: "لم نجد أصنافاً. الأعمدة بالترتيب: القسم، الاسم، السعر." };
+  const result = await addPastedItems(getPool(), auth.active.establishmentId, rows);
+  refresh();
+  return { ok: true, message: `أُضيف ${arabicCount(result.items, ITEMS)} كمسودات. راجعها ثم انشرها.` };
 }
 
 export async function togglePublishedAction(_: ActionState, formData: FormData): Promise<ActionState> {
@@ -237,6 +340,8 @@ function newExtractor(): ClaudeMenuExtractor | ActionState {
  */
 export async function importMenuAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   const files = formData.getAll("photo").filter((f): f is File => f instanceof File && f.size > 0);
   if (files.length === 0) return { message: "اختر صور المنيو" };
   if (files.length > MAX_IMAGES) return { message: `حتى ${MAX_IMAGES} صورة في الاستيراد الواحد.` };
@@ -275,6 +380,8 @@ export async function importMenuAction(_: ActionState, formData: FormData): Prom
 /** Imports the menu shown at a web address (a page or a PDF). */
 export async function importMenuUrlAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   const url = formData.get("url");
   if (typeof url !== "string" || url.trim() === "") return { message: "الصق رابط المنيو" };
   const extractor = newExtractor();
@@ -291,6 +398,8 @@ export async function importMenuUrlAction(_: ActionState, formData: FormData): P
 
 export async function setItemPhotoAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   const id = idSchema.safeParse(formData.get("itemId"));
   if (!id.success) return { message: "صنف غير معروف" };
   const file = formData.get("photo");
@@ -310,6 +419,8 @@ export async function setItemPhotoAction(_: ActionState, formData: FormData): Pr
 
 export async function removeItemPhotoAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   const id = idSchema.safeParse(formData.get("itemId"));
   if (!id.success) return { message: "صنف غير معروف" };
   await removeItemPhoto(getPool(), auth.active.establishmentId, id.data);

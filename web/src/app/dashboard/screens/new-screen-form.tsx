@@ -4,7 +4,7 @@ import { useActionState, useEffect, useState } from "react";
 import { createScreenAction, type CreateScreenState } from "./actions";
 import { ScreenLinkBox, SCREEN_LINK_CHANGED } from "./screen-link-box";
 
-export function NewScreenForm({ branches }: { branches: { id: string; name: string }[] }) {
+export function NewScreenForm({ branches, station }: { branches: { id: string; name: string }[]; station: string }) {
   const [state, action, pending] = useActionState(createScreenAction, {} as CreateScreenState);
   // Once this screen gets a new link or is revoked in the list, the link shown here is dead: hide it.
   const [deadFor, setDeadFor] = useState<CreateScreenState | null>(null);
@@ -31,14 +31,14 @@ export function NewScreenForm({ branches }: { branches: { id: string; name: stri
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">النوع</span>
           <select name="kind" className="input">
-            <option value="kitchen">شاشة المطبخ (تعلّم الطلب جاهز)</option>
-            <option value="waiting">شاشة الصالة (أرقام فقط)</option>
-            <option value="counter">شاشة العميل عند الكاشير (رمز QR للطلب الجديد)</option>
+            <option value="kitchen">{station}: يرى الطلبات ويعلّمها جاهزة</option>
+            <option value="waiting">الصالة: أرقام الطلبات الجاهزة</option>
+            <option value="counter">أمام العميل عند الكاشير: باركود الطلب الجديد</option>
           </select>
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">الاسم</span>
-          <input name="name" required maxLength={60} className="input" placeholder="شاشة المطبخ" />
+          <input name="name" required maxLength={60} className="input" placeholder={`شاشة ${station}`} />
         </label>
         <button disabled={pending} className="btn-primary">
           إنشاء

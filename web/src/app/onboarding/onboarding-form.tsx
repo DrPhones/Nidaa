@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { BUSINESS, BUSINESS_KINDS } from "@/lib/business-kind";
 import { createEstablishmentAction, type OnboardingState } from "./actions";
 
 function FieldError({ errors }: { errors?: string[] }) {
@@ -13,6 +14,18 @@ export function OnboardingForm() {
 
   return (
     <form action={action} className="flex flex-col gap-4">
+      <fieldset>
+        <legend className="mb-2 text-sm font-medium">نشاطك</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {BUSINESS_KINDS.map((kind) => (
+            <label key={kind} className="flex min-h-12 cursor-pointer items-center gap-2 rounded-lg border border-zinc-300 bg-white px-3 has-checked:border-brand has-checked:ring-1 has-checked:ring-brand">
+              <input type="radio" name="kind" value={kind} required defaultChecked={state.values?.kind === kind} className="h-5 w-5 accent-brand" />
+              {BUSINESS[kind].name}
+            </label>
+          ))}
+        </div>
+        <FieldError errors={state.fieldErrors?.kind} />
+      </fieldset>
       <label className="flex flex-col gap-2">
         <span className="text-sm font-medium">اسم المنشأة</span>
         <input

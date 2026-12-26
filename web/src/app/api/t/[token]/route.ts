@@ -10,7 +10,12 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/t/[token]">
   return jsonOk({
     number: ticket.number,
     status: ticket.status,
+    orderType: ticket.orderType,
     coming: ticket.coming,
+    arrived: ticket.arrived,
+    paid: ticket.paid,
+    expectedAt: ticket.expectedAt?.getTime() ?? null,
+    cancelReason: ticket.cancelReason,
     canRate: ticket.canRate,
     rated: ticket.rated,
     googleReviewUrl: ticket.googleReviewUrl,

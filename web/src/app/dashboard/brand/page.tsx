@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
+import { DashPage } from "@/components/dash-page";
 import { ActionForm } from "@/components/action-form";
 import { brandStyle, getBranding } from "@/server/branding";
 import { requireOwner } from "@/server/dal";
@@ -36,10 +36,10 @@ async function Brand() {
             </ActionForm>
           </div>
         ) : (
-          <p className="text-sm text-zinc-500">لا شعار بعد.</p>
+          <p className="text-sm text-zinc-600">لا شعار بعد.</p>
         )}
         <LogoForm />
-        <p className="text-xs text-zinc-500">PNG أو JPEG أو WebP. نصغّره تلقائياً إلى 512 بكسل.</p>
+        <p className="text-xs text-zinc-600">PNG أو JPEG أو WebP. نصغّره تلقائياً إلى 512 بكسل.</p>
       </section>
 
       <section className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4">
@@ -83,13 +83,8 @@ async function Brand() {
 
 export default function BrandPage() {
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 p-6">
-      <Link href="/dashboard" className="btn-link inline-flex min-h-11 items-center self-start">
-        → لوحة التحكم
-      </Link>
-      <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>
-        <Brand />
-      </Suspense>
-    </main>
+    <DashPage>
+      <Brand />
+    </DashPage>
   );
 }

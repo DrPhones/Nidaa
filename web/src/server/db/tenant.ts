@@ -20,6 +20,12 @@ export type DbContext = {
    * known (customer ticket link, display screen, API key). Call `enterTenant`
    * with the establishment id read from that row to continue.
    */
+  /**
+   * Platform administration: opens plans, subscriptions and the list of shops.
+   * The database also checks that `userId` is a platform administrator, so
+   * setting this for anyone else opens nothing.
+   */
+  platform?: boolean;
   lookup?: { ticketToken?: string; screenTokenHash?: Buffer; apiKeyHash?: Buffer };
 };
 
@@ -81,8 +87,9 @@ export async function withDbContext<T>(
               set_config('app.public_slug', $3, true),
               set_config('app.lookup_ticket_token', $4, true),
               set_config('app.lookup_screen_token_hash', $5, true),
-              set_config('app.lookup_api_key_hash', $6, true)`,
-      [establishmentId, userId, publicSlug, ticketToken, screenHash, apiKeyHash],
+              set_config('app.lookup_api_key_hash', $6, true),
+              set_config('app.platform', $7, true)`,
+      [establishmentId, userId, publicSlug, ticketToken, screenHash, apiKeyHash, context.platform ? "1" : ""],
     );
     const result = await work(client);
     await client.query("commit");

@@ -93,6 +93,22 @@ export const openApiDocument = {
       },
     },
     "/tickets": {
+      get: {
+        operationId: "listPlacedOrders",
+        summary: "Online orders waiting to be accepted",
+        description: "Oldest first, up to 100, with their items. Webhooks (ticket.placed) save you from polling.",
+        responses: {
+          "200": {
+            description: "The orders this key may see.",
+            content: {
+              "application/json": {
+                schema: { type: "object", required: ["data"], properties: { data: { type: "array", items: { $ref: "#/components/schemas/Ticket" } } } },
+              },
+            },
+          },
+          ...common,
+        },
+      },
       post: {
         operationId: "createTicket",
         summary: "Create a ticket",
@@ -125,6 +141,20 @@ export const openApiDocument = {
         summary: "Get a ticket",
         parameters: [ticketIdParam],
         responses: { "200": ticketResponse("The ticket."), "404": error("No such ticket for this key."), ...common },
+      },
+    },
+    "/tickets/{id}/accept": {
+      post: {
+        operationId: "acceptTicket",
+        summary: "Accept an online order",
+        description: "Moves an order from placed to waiting. To refuse it, cancel it. Calling it again changes nothing.",
+        parameters: [ticketIdParam],
+        responses: {
+          "200": transitionResponse,
+          "404": error("No such ticket for this key."),
+          "409": error("The order was cancelled."),
+          ...common,
+        },
       },
     },
     "/tickets/{id}/ready": {
@@ -258,6 +288,7 @@ export const openApiDocument = {
           customer_name: { type: ["string", "null"], maxLength: 60 },
           note: { type: ["string", "null"], maxLength: 200 },
           external_ref: { type: ["string", "null"], maxLength: 100, description: "Your own order id." },
+          total: { type: ["string", "null"], pattern: "^\\d{1,6}(\\.\\d{1,2})?$", description: "Order total in riyals, as text. Used for points and sales reports.", examples: ["25.50"] },
         },
       },
       Ticket: {
@@ -267,7 +298,7 @@ export const openApiDocument = {
           id: { type: "string", format: "uuid" },
           branch_id: { type: "string", format: "uuid" },
           number: { type: "string" },
-          status: { type: "string", enum: ["waiting", "ready", "seen", "handed_over", "cancelled"] },
+          status: { type: "string", enum: ["placed", "waiting", "ready", "seen", "handed_over", "cancelled"] },
           customer_name: { type: ["string", "null"] },
           note: { type: ["string", "null"] },
           external_ref: { type: ["string", "null"] },
@@ -287,6 +318,32 @@ export const openApiDocument = {
           },
           handed_over_at: { type: ["string", "null"], format: "date-time" },
           cancelled_at: { type: ["string", "null"], format: "date-time" },
+          source: { type: "string", enum: ["shop", "online"], description: "online: placed by the customer from the menu page." },
+          order_type: { type: "string", enum: ["pickup", "table", "car"] },
+          table: { type: ["string", "null"] },
+          car_details: { type: ["string", "null"] },
+          wanted_at: { type: ["string", "null"], format: "date-time" },
+          arrived_at: { type: ["string", "null"], format: "date-time", description: "The customer is outside, in the car." },
+          subtotal: { type: ["string", "null"], description: "Riyals as text." },
+          discount: { type: "string" },
+          total: { type: ["string", "null"] },
+          promo_code: { type: ["string", "null"] },
+          paid_with: { type: ["string", "null"], enum: ["cash", "card", "online", null] },
+          items: {
+            type: "array",
+            description: "What was ordered. Returned by getTicket and listPlacedOrders only.",
+            items: {
+              type: "object",
+              required: ["name_ar", "unit_price", "quantity", "options"],
+              properties: {
+                name_ar: { type: "string" },
+                name_en: { type: ["string", "null"] },
+                options: { type: "array", items: { type: "string" } },
+                unit_price: { type: "string" },
+                quantity: { type: "integer" },
+              },
+            },
+          },
         },
       },
       TicketChange: {
@@ -313,7 +370,7 @@ export const openApiDocument = {
                   id: { type: "string", format: "uuid" },
                   branch_id: { type: "string", format: "uuid" },
                   number: { type: "string" },
-                  status: { type: "string", enum: ["waiting", "ready", "seen", "handed_over", "cancelled"] },
+                  status: { type: "string", enum: ["placed", "waiting", "ready", "seen", "handed_over", "cancelled"] },
                   external_ref: { type: ["string", "null"] },
                   test: { type: "boolean" },
                   created_at: { type: "string", format: "date-time" },

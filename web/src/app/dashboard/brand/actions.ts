@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import type { ActionState } from "@/components/action-form";
 import { MAX_LOGO_BYTES, brandColorSchema, menuStyleSchema, removeLogo, setBrandColor, setLogo, setMenuStyle, setTagline, taglineSchema } from "@/server/branding";
-import { requireOwner } from "@/server/dal";
+import { blockedReason, requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 
 export async function setBrandColorAction(_: ActionState, formData: FormData): Promise<ActionState> {
@@ -22,6 +22,8 @@ export async function setBrandColorAction(_: ActionState, formData: FormData): P
 
 export async function uploadLogoAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   const file = formData.get("logo");
   if (!(file instanceof File) || file.size === 0) return { message: "اختر صورة الشعار" };
   if (file.size > MAX_LOGO_BYTES) return { message: "الشعار كبير. استخدم صورة أصغر." };
@@ -33,6 +35,8 @@ export async function uploadLogoAction(_: ActionState, formData: FormData): Prom
 
 export async function removeLogoAction(): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   await removeLogo(getPool(), auth.active.establishmentId);
   refresh();
   return { ok: true, message: "حُذف الشعار" };
@@ -41,6 +45,8 @@ export async function removeLogoAction(): Promise<ActionState> {
 /** The line under the shop's name on its customer pages; saving it empty removes it. */
 export async function setTaglineAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   const tagline = taglineSchema.safeParse(formData.get("tagline") ?? "");
   if (!tagline.success) return { message: tagline.error.issues[0]?.message ?? "عبارة غير صحيحة" };
   await setTagline(getPool(), auth.active.establishmentId, tagline.data);

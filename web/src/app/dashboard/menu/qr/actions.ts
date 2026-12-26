@@ -1,10 +1,10 @@
 "use server";
 
-import { requireOwner } from "@/server/dal";
+import { requireManager } from "@/server/dal";
 import { rememberQrPrinted } from "../../qr-printed";
 
-/** Called when the owner presses «طباعة»: ticks the step on the dashboard checklist. */
+/** Called when somebody presses «طباعة»: ticks the step on the dashboard checklist. */
 export async function markQrPrintedAction(): Promise<void> {
-  const auth = await requireOwner();
+  const auth = await requireManager();
   await rememberQrPrinted(auth.active.establishmentId);
 }

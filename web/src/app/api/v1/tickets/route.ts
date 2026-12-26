@@ -1,5 +1,10 @@
 import { idempotencyKey, jsonBody, withApiKey } from "@/server/pos-api-http";
-import { createTicketForKey } from "@/server/pos-api";
+import { createTicketForKey, listPlacedForKey } from "@/server/pos-api";
+
+/** Online orders waiting for the shop to accept them. */
+export async function GET(request: Request) {
+  return withApiKey(request, ({ pool, principal, baseUrl }) => listPlacedForKey(pool, principal, baseUrl));
+}
 
 /** Creates a ticket. Send an Idempotency-Key header so a retry never creates a second one. */
 export async function POST(request: Request) {

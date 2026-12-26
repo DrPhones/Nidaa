@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool } from "pg";
+import type { BusinessKind } from "@/lib/business-kind";
 import { withDbContext } from "../db/tenant";
 
 export const SESSION_TTL_DAYS = 30;
@@ -13,6 +14,13 @@ export type Membership = {
   establishmentSlug: string;
   role: MemberRole;
   branchId: string | null;
+  businessKind: BusinessKind;
+  /** A shop for showing the product: actions that reach outside it are switched off. */
+  isDemo: boolean;
+  /** The platform stopped the shop: its people can look, not work. */
+  suspended: boolean;
+  /** The owner asked to delete the shop on this date; it is erased 30 days later. */
+  deletionRequestedAt: Date | null;
 };
 
 export type AuthState = {
@@ -66,8 +74,13 @@ export async function resolveSession(pool: Pool, token: string | undefined): Pro
       slug: string;
       role: MemberRole;
       branch_id: string | null;
+      business_kind: BusinessKind;
+      is_demo: boolean;
+      suspended: boolean;
+      deletion_requested_at: Date | null;
     }>(
-      `select m.establishment_id, e.name, e.slug, m.role, m.branch_id
+      `select m.establishment_id, e.name, e.slug, m.role, m.branch_id, e.business_kind, e.is_demo,
+              e.suspended_at is not null as suspended, e.deletion_requested_at
        from memberships m
        join establishments e on e.id = m.establishment_id
        where m.user_id = $1
@@ -80,6 +93,10 @@ export async function resolveSession(pool: Pool, token: string | undefined): Pro
       establishmentSlug: r.slug,
       role: r.role,
       branchId: r.branch_id,
+      businessKind: r.business_kind,
+      isDemo: r.is_demo,
+      suspended: r.suspended,
+      deletionRequestedAt: r.deletion_requested_at,
     }));
     const active =
       memberships.find((m) => m.establishmentId === session.active_establishment_id) ?? memberships[0] ?? null;

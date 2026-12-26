@@ -35,13 +35,14 @@ export function exportEstablishment(pool: Pool, establishmentId: string): Promis
       format_version: 1,
       exported_at: new Date().toISOString(),
       establishment: await one(
-        `select e.id, e.name, e.slug, e.created_at, e.google_review_url, e.brand_color, e.tagline, e.menu_layout, e.menu_theme,
+        `select e.id, e.name, e.slug, e.created_at, e.google_review_url, e.brand_color, e.tagline, e.menu_layout, e.menu_theme, e.business_kind,
                 exists (select 1 from establishment_logos l where l.establishment_id = e.id) as has_logo
          from establishments e`,
       ),
       branches: await rows(
         "branches",
         `select id, name, timezone, business_day_starts_at, created_at,
+                orders_enabled, order_types, auto_accept, prep_minutes, hours, closed_at,
                 maps_url, latitude::text as latitude, longitude::text as longitude, street, district, city
          from branches order by created_at`,
       ),
@@ -49,29 +50,49 @@ export function exportEstablishment(pool: Pool, establishmentId: string): Promis
       menu_sections: await rows("menu_sections", "select id, name_ar, name_en, position, created_at from menu_sections order by position, created_at"),
       menu_items: await rows(
         "menu_items",
-        `select id, section_id, name_ar, name_en, description_ar, description_en, price::text as price, calories, allergens,
+        `select id, section_id, name_ar, name_en, description_ar, description_en, price::text as price, calories, allergens, badges,
                 status, price_needs_review, sold_out_until, position, created_at, updated_at,
                 exists (select 1 from menu_item_photos p where p.item_id = menu_items.id) as has_photo
          from menu_items order by position, created_at`,
       ),
       menu_item_options: await rows(
         "menu_item_options",
-        "select id, item_id, kind, name_ar, name_en, price::text as price, position, created_at from menu_item_options order by item_id, kind, position",
+        "select id, item_id, group_id, kind, name_ar, name_en, price::text as price, position, created_at from menu_item_options order by item_id, kind, position",
       ),
+      menu_item_groups: await rows(
+        "menu_item_groups",
+        "select id, item_id, name_ar, name_en, required, max_choices, position, created_at from menu_item_groups order by item_id, position",
+      ),
+      item_sold_out: await rows("item_sold_out", "select branch_id, item_id, until from item_sold_out order by branch_id, item_id"),
+      dining_tables: await rows("dining_tables", "select id, branch_id, label, created_at, removed_at from dining_tables order by created_at"),
+      service_calls: await rows("service_calls", "select id, branch_id, table_id, kind, created_at, done_at from service_calls order by created_at"),
       tickets: await rows(
         "tickets",
         `select id, branch_id, business_date, number, customer_name, note, external_ref, status, created_via, is_test,
-                created_at, ready_at, seen_at, coming_at, handed_over_at, cancelled_at
+                order_type, table_label, car_details, subtotal::text as subtotal, discount::text as discount, total::text as total, promo_code,
+                accepted_at, wanted_at, arrived_at, paid_at, paid_method, cancel_reason, created_at, ready_at, seen_at, coming_at, handed_over_at, cancelled_at
          from tickets order by created_at desc`,
       ),
+      ticket_items: await rows(
+        "ticket_items",
+        "select ticket_id, item_id, name_ar, name_en, options, quantity, unit_price::text as unit_price from ticket_items order by ticket_id, position",
+      ),
       ratings: await rows("ratings", "select id, ticket_id, stars, comment, created_at from ratings order by created_at desc"),
-      loyalty_program: await one("select stamps_required, reward, active, updated_at from loyalty_programs"),
+      loyalty_program: await one("select kind, stamps_required, points_per_riyal::text as points_per_riyal, reward, active, updated_at from loyalty_programs"),
       loyalty_cards: await rows("loyalty_cards", "select id, code, created_at from loyalty_cards order by created_at"),
-      loyalty_stamps: await rows("loyalty_stamps", "select card_id, ticket_id, created_at from loyalty_stamps order by created_at"),
+      loyalty_stamps: await rows("loyalty_stamps", "select card_id, ticket_id, kind, units, created_at from loyalty_stamps order by created_at"),
       loyalty_redemptions: await rows(
         "loyalty_redemptions",
-        "select id, card_id, stamps_used, reward, created_at from loyalty_redemptions order by created_at",
+        "select id, card_id, kind, stamps_used, reward, created_at from loyalty_redemptions order by created_at",
       ),
+      promo_codes: await rows(
+        "promo_codes",
+        `select id, code, kind, value::text as value, min_total::text as min_total, max_discount::text as max_discount, ends_at, max_uses, uses, active, created_at
+         from promo_codes order by created_at`,
+      ),
+      campaigns: await rows("campaigns", "select id, title, body, recipients, sent, created_at from campaigns order by created_at"),
+      subscription: await one("select plan_id, status, period_ends_on from subscriptions"),
+      invoices: await rows("invoices", "select number, description, amount::text as amount, issued_on, due_on, paid_at, void_at from platform_invoices order by number"),
       screens: await rows("screens", "select id, branch_id, kind, name, created_at, revoked_at from screens order by created_at"),
       api_keys: await rows(
         "api_keys",

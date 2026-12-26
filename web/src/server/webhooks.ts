@@ -8,7 +8,7 @@ export const MAX_WEBHOOK_ENDPOINTS = 5;
 /** A receiver should refuse a signature older than this (replay protection). */
 export const SIGNATURE_TOLERANCE_SECONDS = 300;
 
-export const WEBHOOK_EVENT_TYPES = ["ticket.ready", "ticket.seen", "ticket.handed_over", "ticket.cancelled"] as const;
+export const WEBHOOK_EVENT_TYPES = ["ticket.placed", "ticket.accepted", "ticket.ready", "ticket.seen", "ticket.handed_over", "ticket.cancelled"] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
 
 // ---- Secrets and signatures ----

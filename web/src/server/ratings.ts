@@ -55,14 +55,14 @@ export type OwnerRating = {
 };
 
 /** The owner's latest ratings with their private notes (test tickets excluded). */
-export async function listRecentRatings(pool: Pool, establishmentId: string, limit = 50): Promise<OwnerRating[]> {
+export async function listRecentRatings(pool: Pool, establishmentId: string, limit = 50, branchId?: string): Promise<OwnerRating[]> {
   return withDbContext(pool, { establishmentId }, async (client) => {
     const { rows } = await client.query<{ stars: number; comment: string | null; created_at: Date; number: string; b_name: string }>(
       `select r.stars, r.comment, r.created_at, t.number, b.name as b_name
        from ratings r join tickets t on t.id = r.ticket_id join branches b on b.id = t.branch_id
-       where not t.is_test
+       where not t.is_test and ($2::uuid is null or t.branch_id = $2)
        order by r.created_at desc limit $1`,
-      [limit],
+      [limit, branchId ?? null],
     );
     return rows.map((r) => ({ stars: r.stars, comment: r.comment, createdAt: r.created_at, number: r.number, branchName: r.b_name }));
   });

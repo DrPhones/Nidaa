@@ -1,145 +1,163 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Suspense } from "react";
 import { ActionForm } from "@/components/action-form";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { BranchTabs } from "@/components/branch-tabs";
+import { DashPage } from "@/components/dash-page";
+import { BellIcon, ReceiptIcon } from "@/components/icons";
+import { openLine } from "@/lib/customer-text";
+import { formatPrice } from "@/lib/price";
+import { chooseBranch } from "@/server/branch-choice";
+import { getBranchSettings, type BranchSettings } from "@/server/branch-settings";
 import { requireActive } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
-import { listBranches } from "@/server/establishments";
-import { listTodayTickets, type Ticket, type TicketStatus } from "@/server/tickets";
-import { ticketTransitionAction } from "./actions";
+import { listOpenCalls, type ServiceCall } from "@/server/tables";
+import { listTodayTickets, type BoardTicket } from "@/server/tickets";
+import { finishCallAction, pauseOrdersAction } from "./actions";
+import { Elapsed } from "./elapsed";
 import { NewTicketForm } from "./new-ticket-form";
+import { OrderAlert } from "./order-alert";
+import { OrderCard } from "./order-card";
 
 export const metadata: Metadata = { title: "الطلبات" };
 
-const STATUS: Record<TicketStatus, { label: string; className: string }> = {
-  waiting: { label: "قيد التحضير", className: "bg-amber-100 text-amber-800" },
-  ready: { label: "جاهز، بانتظار العميل", className: "bg-emerald-100 text-emerald-800" },
-  seen: { label: "العميل شاف التنبيه", className: "bg-emerald-100 text-emerald-800" },
-  handed_over: { label: "تم التسليم", className: "bg-zinc-100 text-zinc-600" },
-  cancelled: { label: "ملغي", className: "bg-zinc-100 text-zinc-500 line-through" },
-};
-
-function Transition({
-  ticket,
-  to,
-  label,
-  primary,
-  confirm,
-  confirmLabel,
-}: {
-  ticket: Ticket;
-  to: string;
-  label: string;
-  primary?: boolean;
-  confirm?: string;
-  confirmLabel?: string;
-}) {
+function Group({ title, tickets, empty }: { title: string; tickets: BoardTicket[]; empty?: string }) {
+  if (tickets.length === 0 && !empty) return null;
   return (
-    <ActionForm action={ticketTransitionAction} className="flex flex-col gap-1" confirm={confirm} confirmLabel={confirmLabel}>
-      <input type="hidden" name="ticketId" value={ticket.id} />
-      <input type="hidden" name="branchId" value={ticket.branchId} />
-      <input type="hidden" name="to" value={to} />
-      <button className={`${primary ? "btn-primary" : "btn-secondary"} min-h-11 px-3 py-2 text-sm`}>{label}</button>
-    </ActionForm>
+    <section className="flex flex-col gap-3">
+      <h2 className="text-lg font-bold">
+        {title} {tickets.length > 0 && <span className="font-normal text-zinc-600">({tickets.length})</span>}
+      </h2>
+      {tickets.length === 0 ? (
+        <p className="text-zinc-600">{empty}</p>
+      ) : (
+        <ul className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+          {tickets.map((t) => (
+            <OrderCard key={t.id} ticket={t} />
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
-async function Tickets({ searchParams }: { searchParams: Promise<{ branch?: string | string[] }> }) {
-  const auth = await requireActive();
-  const { branch } = await searchParams;
-  const all = await listBranches(getPool(), auth.active.establishmentId);
-  const allowed = auth.active.role === "owner" ? all : all.filter((b) => b.id === auth.active.branchId);
-  const current = allowed.find((b) => b.id === branch) ?? allowed[0];
-  if (!current) return <p>لا يوجد فرع متاح لحسابك.</p>;
-  const tickets = await listTodayTickets(getPool(), auth.active.establishmentId, current.id);
-
+function Calls({ calls, branchId }: { calls: ServiceCall[]; branchId: string }) {
+  if (calls.length === 0) return null;
   return (
-    <div className="flex flex-col gap-5">
-      <AutoRefresh seconds={5} />
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">طلبات اليوم</h1>
-        {allowed.length > 1 && (
-          <nav className="flex flex-wrap gap-2">
-            {allowed.map((b) => (
-              <Link
-                key={b.id}
-                href={`/dashboard/tickets?branch=${b.id}`}
-                className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm ${b.id === current.id ? "border-brand bg-brand text-white" : "border-zinc-300"}`}
-              >
-                {b.name}
-              </Link>
-            ))}
-          </nav>
-        )}
-      </header>
-
-      <NewTicketForm branchId={current.id} />
-
-      <ul className="flex flex-col gap-2">
-        {tickets.map((t) => (
-          <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-3">
-            <div className="flex items-center gap-3">
-              <span className="min-w-14 text-center text-2xl font-black" dir="ltr">
-                {t.number}
-              </span>
-              <div className="flex flex-col">
-                <span className={`self-start rounded-full px-2 py-0.5 text-xs ${STATUS[t.status].className}`}>
-                  {STATUS[t.status].label}
-                </span>
-                {t.isTest && <span className="self-start rounded-full bg-sky-100 px-2 py-0.5 text-xs text-sky-800">تجربة</span>}
-                {t.comingAt && t.status === "seen" && (
-                  <span className="self-start rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">العميل جاي</span>
-                )}
-                {(t.customerName || t.note) && (
-                  <span className="text-sm text-zinc-600">{[t.customerName, t.note].filter(Boolean).join(" · ")}</span>
-                )}
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {t.status === "waiting" && <Transition ticket={t} to="ready" label="جاهز" primary />}
-              {(t.status === "ready" || t.status === "seen") && <Transition ticket={t} to="handed_over" label="تم التسليم" primary />}
-              {t.status === "waiting" && (
-                <Transition
-                  ticket={t}
-                  to="handed_over"
-                  label="تم التسليم"
-                  confirm={`تسليم طلب ${t.number} الآن؟ لن يصل للعميل تنبيه «جاهز».`}
-                  confirmLabel="نعم، تم التسليم"
-                />
-              )}
-              {(t.status === "waiting" || t.status === "ready" || t.status === "seen") && (
-                <Transition
-                  ticket={t}
-                  to="cancelled"
-                  label="إلغاء"
-                  confirm={`إلغاء طلب ${t.number}؟`}
-                  confirmLabel="نعم، ألغِ الطلب"
-                />
-              )}
-              {t.status !== "handed_over" && t.status !== "cancelled" && (
-                <a href={`/t/${t.publicToken}`} target="_blank" className="btn-link inline-flex min-h-11 items-center">
-                  صفحة العميل
-                </a>
-              )}
-            </div>
+    <section className="flex flex-col gap-3">
+      <h2 className="text-lg font-bold">الطاولات تناديك</h2>
+      <ul className="flex flex-wrap gap-3">
+        {calls.map((call) => (
+          <li key={call.id} className="flex items-center gap-4 rounded-2xl border border-amber-300 bg-amber-50 py-2 ps-4 pe-2">
+            <span className="flex items-center gap-2 font-bold text-amber-950">
+              {call.kind === "bill" ? <ReceiptIcon /> : <BellIcon />}
+              طاولة {call.table}: {call.kind === "bill" ? "الحساب" : "موظف"}
+            </span>
+            <Elapsed since={call.createdAt.getTime()} />
+            <ActionForm action={finishCallAction}>
+              <input type="hidden" name="callId" value={call.id} />
+              <input type="hidden" name="branchId" value={branchId} />
+              <button className="btn-secondary min-h-11 py-2 text-sm">تم</button>
+            </ActionForm>
           </li>
         ))}
-        {tickets.length === 0 && <li className="text-sm text-zinc-500">لا طلبات اليوم بعد.</li>}
       </ul>
+    </section>
+  );
+}
+
+/** Whether phones can order now, and the switch to stop them for a while. */
+function PhoneOrders({ settings }: { settings: BranchSettings }) {
+  if (!settings.ordersEnabled) return null;
+  const until = settings.pausedUntil && new Intl.DateTimeFormat("ar-SA-u-nu-latn", { hour: "numeric", minute: "2-digit", timeZone: settings.timezone }).format(settings.pausedUntil);
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+      <p className="flex items-center gap-2 font-medium">
+        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${until ? "bg-amber-500" : settings.state.open ? "bg-emerald-500" : "bg-zinc-400"}`} />
+        {until ? `الطلب من الجوال متوقف حتى ${until}` : settings.state.open ? "الطلب من الجوال يعمل" : `الطلب من الجوال: ${openLine("ar", settings.state)}`}
+      </p>
+      <ActionForm action={pauseOrdersAction} className="flex items-center gap-2">
+        <input type="hidden" name="branchId" value={settings.id} />
+        {until ? (
+          <>
+            <input type="hidden" name="minutes" value="0" />
+            <button className="btn-secondary min-h-11 py-2">شغّله الآن</button>
+          </>
+        ) : (
+          <>
+            <label>
+              <span className="sr-only">مدة الإيقاف</span>
+              <select name="minutes" className="input py-2">
+                <option value="20">20 دقيقة</option>
+                <option value="60">ساعة</option>
+                <option value="720">باقي اليوم</option>
+              </select>
+            </label>
+            <button className="btn-secondary min-h-11 py-2">أوقفه مؤقتاً</button>
+          </>
+        )}
+      </ActionForm>
     </div>
   );
 }
 
-export default function TicketsPage({ searchParams }: PageProps<"/dashboard/tickets">) {
+const CLOSED = { handed_over: "سُلّم", cancelled: "أُلغي" } as const;
+
+async function Orders({ searchParams }: PageProps<"/dashboard/tickets">) {
+  const [auth, { branch }] = await Promise.all([requireActive(), searchParams]);
+  const { allowed, current } = await chooseBranch(auth, branch);
+  if (!current) return <p>لا يوجد فرع متاح لحسابك. راجع المالك.</p>;
+  const { establishmentId } = auth.active;
+  const [tickets, calls, settings] = await Promise.all([
+    listTodayTickets(getPool(), establishmentId, current.id),
+    listOpenCalls(getPool(), establishmentId, current.id),
+    getBranchSettings(getPool(), establishmentId, current.id),
+  ]);
+  const of = (...statuses: BoardTicket["status"][]) => tickets.filter((t) => statuses.includes(t.status));
+  const placed = of("placed");
+  // Oldest first where somebody is waiting.
+  const waiting = of("waiting").reverse();
+  const closed = of("handed_over", "cancelled");
+
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 p-6">
-      <Link href="/dashboard" className="btn-link inline-flex min-h-11 items-center self-start">
-        → لوحة التحكم
-      </Link>
-      <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>
-        <Tickets searchParams={searchParams} />
-      </Suspense>
-    </main>
+    <>
+      <AutoRefresh seconds={5} />
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">طلبات اليوم</h1>
+        <OrderAlert waiting={placed.map((t) => t.id)} calls={calls.map((c) => c.id)} />
+      </header>
+      <BranchTabs branches={allowed} current={current.id} path="/dashboard/tickets" />
+      {settings && <PhoneOrders settings={settings} />}
+      <Group title="طلبات جديدة تنتظر قبولك" tickets={placed} />
+      <Calls calls={calls} branchId={current.id} />
+      <NewTicketForm key={current.id} branchId={current.id} />
+      <Group title="قيد التحضير" tickets={waiting} empty="لا طلبات قيد التحضير." />
+      <Group title="جاهزة للتسليم" tickets={of("ready", "seen").reverse()} />
+      {closed.length > 0 && (
+        <details className="rounded-2xl border border-zinc-200 bg-white">
+          <summary className="flex min-h-12 cursor-pointer items-center px-4 font-medium">انتهت اليوم ({closed.length})</summary>
+          <ul className="divide-y divide-zinc-200 border-t border-zinc-200">
+            {closed.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+                <span className="min-w-14 text-lg font-bold" dir="ltr">
+                  {t.number}
+                </span>
+                <span className={t.status === "cancelled" ? "text-red-700" : "text-zinc-600"}>{CLOSED[t.status as keyof typeof CLOSED]}</span>
+                {t.cancelReason && <span className="text-sm text-zinc-600">{t.cancelReason}</span>}
+                <span className="min-w-0 flex-1 truncate text-sm text-zinc-600">{[t.customerName, ...t.lines.map((l) => `${l.quantity}× ${l.nameAr}`)].filter(Boolean).join("، ")}</span>
+                {t.total !== null && <bdi className="font-medium">{formatPrice(t.total)}</bdi>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+export default function TicketsPage(props: PageProps<"/dashboard/tickets">) {
+  return (
+    <DashPage wide>
+      <Orders {...props} />
+    </DashPage>
   );
 }

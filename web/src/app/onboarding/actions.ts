@@ -13,7 +13,7 @@ export type OnboardingState = {
   message?: string;
   fieldErrors?: Record<string, string[] | undefined>;
   /** The form's values to show again after a refusal (the link may be replaced by a suggestion). */
-  values?: { name: string; slug: string; branchName: string };
+  values?: { name: string; slug: string; branchName: string; kind: string };
 };
 
 function text(formData: FormData, name: string): string {
@@ -23,11 +23,12 @@ function text(formData: FormData, name: string): string {
 
 export async function createEstablishmentAction(_: OnboardingState, formData: FormData): Promise<OnboardingState> {
   const auth = await requireUser();
-  const values = { name: text(formData, "name"), slug: text(formData, "slug"), branchName: text(formData, "branchName") };
+  const values = { name: text(formData, "name"), slug: text(formData, "slug"), branchName: text(formData, "branchName"), kind: text(formData, "kind") };
   const parsed = newEstablishmentSchema.safeParse({
     name: values.name,
     slug: toLatinDigits(values.slug),
     branchName: values.branchName,
+    kind: values.kind,
   });
   if (!parsed.success) {
     const fieldErrors = parsed.error.flatten().fieldErrors;

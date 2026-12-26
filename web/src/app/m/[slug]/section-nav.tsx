@@ -13,7 +13,7 @@ const UNPIN = ["wheel", "touchmove", "keydown", "popstate"] as const;
  * and the chip of the section on screen is marked. Without JavaScript they are
  * plain links to each section.
  */
-export function SectionNav({ sections, width }: { sections: { id: string; name: string }[]; width: string }) {
+export function SectionNav({ sections, width, label }: { sections: { id: string; name: string }[]; width: string; label: string }) {
   const [active, setActive] = useState<string | null>(sections[0]?.id ?? null);
   const listRef = useRef<HTMLDivElement>(null);
   // A chip the customer pressed stays marked until they scroll by hand: a short page cannot always bring its section to the top.
@@ -65,7 +65,7 @@ export function SectionNav({ sections, width }: { sections: { id: string; name: 
 
   return (
     // On a short screen (a phone held sideways) the bar scrolls away with the page: stuck, it would take a fifth of the height.
-    <nav aria-label="أقسام المنيو" className="sticky top-0 z-10 border-b border-zinc-200 bg-surface/95 backdrop-blur [@media(max-height:30rem)]:static">
+    <nav aria-label={label} className="sticky top-0 z-10 border-b border-zinc-200 bg-surface/95 backdrop-blur [@media(max-height:30rem)]:static">
       {/* The faded edges say the row goes on: a chip cut clean at the edge reads as a broken layout. */}
       <div
         ref={listRef}

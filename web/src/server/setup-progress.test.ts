@@ -35,7 +35,7 @@ describe("setup progress", () => {
   it("follows the establishment's own data, step by step", async () => {
     const shop = await newShop();
     const other = await newShop();
-    const none = { hasItems: false, hasPublishedItem: false, hasTicket: false, hasScreen: false };
+    const none = { hasItems: false, hasPublishedItem: false, hasTicket: false, hasScreen: false, takesOrders: false };
     expect(await getSetupProgress(app, shop.establishmentId)).toEqual(none);
 
     const sectionId = await createSection(app, shop.establishmentId, { nameAr: "قهوة", nameEn: null });
@@ -61,6 +61,7 @@ describe("setup progress", () => {
       hasPublishedItem: true,
       hasTicket: true,
       hasScreen: true,
+      takesOrders: false,
     });
     const [s] = await listScreens(app, shop.establishmentId);
     await revokeScreen(app, shop.establishmentId, s.id);

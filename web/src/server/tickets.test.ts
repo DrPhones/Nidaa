@@ -238,6 +238,18 @@ describe("customer page", () => {
       googleReviewUrl: null,
       loyalty: null,
       coming: false,
+      online: false,
+      orderType: "pickup",
+      tableLabel: null,
+      arrived: false,
+      expectedAt: null,
+      lines: [],
+      subtotal: null,
+      discount: "0.00",
+      total: null,
+      paid: false,
+      cancelReason: null,
+      lang: "ar",
     });
     expect(await getCustomerTicket(app, "A".repeat(22))).toBeNull();
     expect(await getCustomerTicket(app, "short")).toBeNull();

@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { StarIcon } from "@/components/icons";
+import type { CustomerText } from "@/lib/customer-text";
 
 export type RatingState = { canRate: boolean; rated: boolean; googleReviewUrl: string | null };
 
-const STAR_LABELS = ["سيئ", "مقبول", "جيد", "جيد جداً", "ممتاز"];
-
 /** Asked of every customer after collecting, whatever they choose; the note goes to the owner only. */
-export function RatingForm({ token, state }: { token: string; state: RatingState }) {
+export function RatingForm({ token, state, t }: { token: string; state: RatingState; t: CustomerText }) {
   const [stars, setStars] = useState(0);
   const [comment, setComment] = useState("");
   const [sending, setSending] = useState(false);
@@ -19,10 +19,10 @@ export function RatingForm({ token, state }: { token: string; state: RatingState
   if (done) {
     return (
       <div className="flex max-w-sm flex-col items-center gap-3 text-center">
-        <p className="font-semibold">شكراً لتقييمك!</p>
+        <p className="font-semibold">{t.thanks}</p>
         {done.googleReviewUrl && (
           <a href={done.googleReviewUrl} target="_blank" rel="noopener noreferrer" className="btn-secondary">
-            شاركنا رأيك على قوقل
+            {t.shareGoogle}
           </a>
         )}
       </div>
@@ -45,10 +45,10 @@ export function RatingForm({ token, state }: { token: string; state: RatingState
       } else if (response.status === 409) {
         setDone({ googleReviewUrl: null });
       } else {
-        setError("تعذّر إرسال التقييم، حاول مرة أخرى.");
+        setError(t.ratingFailed);
       }
     } catch {
-      setError("تعذّر الاتصال، حاول مرة أخرى.");
+      setError(t.networkError);
     } finally {
       setSending(false);
     }
@@ -56,24 +56,24 @@ export function RatingForm({ token, state }: { token: string; state: RatingState
 
   return (
     <div className="flex w-full max-w-sm flex-col items-center gap-3">
-      <p className="font-semibold">كيف كانت تجربتك؟</p>
-      <div role="radiogroup" aria-label="التقييم" className="flex gap-1" dir="ltr">
+      <p className="font-semibold">{t.rateQuestion}</p>
+      <div role="radiogroup" aria-label={t.rating} className="flex gap-1" dir="ltr">
         {[1, 2, 3, 4, 5].map((n) => (
           <button
             key={n}
             type="button"
             role="radio"
             aria-checked={stars === n}
-            aria-label={`${n} من 5: ${STAR_LABELS[n - 1]}`}
+            aria-label={t.star(n, t.starWords[n - 1])}
             onClick={() => setStars(n)}
-            className={`flex size-11 items-center justify-center text-4xl leading-none ${n <= stars ? "text-amber-400" : "text-zinc-300"}`}
+            className={`flex size-11 items-center justify-center ${n <= stars ? "text-amber-500" : "text-zinc-300"}`}
           >
-            ★
+            <StarIcon size={34} />
           </button>
         ))}
       </div>
       <label className="flex w-full flex-col gap-1">
-        <span className="text-sm text-zinc-600">ملاحظة للمطعم (اختياري، لا تُنشر)</span>
+        <span className="text-sm text-zinc-600">{t.rateNote}</span>
         <textarea
           value={comment}
           onChange={(e) => setComment(e.target.value)}
@@ -88,7 +88,7 @@ export function RatingForm({ token, state }: { token: string; state: RatingState
         </p>
       )}
       <button onClick={submit} disabled={stars < 1 || sending} className="btn-primary w-full">
-        إرسال التقييم
+        {t.sendRating}
       </button>
     </div>
   );

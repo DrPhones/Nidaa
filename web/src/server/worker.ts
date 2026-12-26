@@ -21,7 +21,15 @@ export interface Pusher {
   send(target: PushTarget, message: PushMessage, topic: string): Promise<"sent" | "gone">;
 }
 
-type ClaimedJob = { id: string; establishment_id: string; kind: string; ticket_id: string | null; attempts: number };
+type ClaimedJob = {
+  id: string;
+  establishment_id: string;
+  kind: string;
+  ticket_id: string | null;
+  campaign_id: string | null;
+  card_subscription_ids: string[] | null;
+  attempts: number;
+};
 
 /**
  * Claims due jobs (FOR UPDATE SKIP LOCKED, so parallel workers never take the
@@ -37,11 +45,12 @@ export async function processDueJobs(pool: Pool, pusher: Pusher, limit = 20): Pr
      where j.id in (
        select id from jobs
        where done_at is null and run_at <= now() and (locked_until is null or locked_until < now())
-       order by run_at
+       -- A customer's ring goes before any shop's message to its card holders.
+       order by kind = 'ticket_ready_push' desc, run_at
        limit $1
        for update skip locked
      )
-     returning j.id, j.establishment_id, j.kind, j.ticket_id, j.attempts`,
+     returning j.id, j.establishment_id, j.kind, j.ticket_id, j.campaign_id, j.card_subscription_ids, j.attempts`,
     [limit, LOCK_SECONDS],
   );
 
@@ -54,6 +63,9 @@ async function runJob(pool: Pool, job: ClaimedJob, pusher: Pusher): Promise<void
   try {
     if (job.kind === "ticket_ready_push" && job.ticket_id) {
       await ringTicket(pool, job.ticket_id, pusher);
+    }
+    if (job.kind === "campaign_push" && job.campaign_id) {
+      await sendCampaignChunk(pool, job.campaign_id, job.card_subscription_ids ?? [], pusher);
     }
     await pool.query("update jobs set done_at = now(), locked_until = null, last_error = null where id = $1", [job.id]);
   } catch (error) {
@@ -101,12 +113,49 @@ async function ringTicket(pool: Pool, ticketId: string, pusher: Pusher): Promise
     targets.map(async (target) => {
       const outcome = await pusher.send(target, message, topic);
       if (outcome === "gone") await pool.query("delete from push_subscriptions where id = $1", [target.id]);
+      return outcome;
     }),
   );
+  const sent = results.filter((r) => r.status === "fulfilled" && r.value === "sent").length;
+  // The cashier sees whether the ring reached a phone: when none did, they call the number out (plan D7).
+  if (targets.length > 0) {
+    await pool.query(
+      sent > 0 ? "update tickets set ring_sent_at = now(), ring_failed_at = null where id = $1" : "update tickets set ring_failed_at = now() where id = $1",
+      [ticketId],
+    );
+  }
   const failures = results.filter((r) => r.status === "rejected").length;
   if (failures > 0 && failures === targets.length) {
     throw new Error(`push failed for all ${failures} subscription(s)`);
   }
+}
+
+/**
+ * Sends a shop's message to one batch of card holders' devices. The batch is
+ * never retried as a whole: a device that failed misses this message rather
+ * than the others receiving it twice.
+ */
+async function sendCampaignChunk(pool: Pool, campaignId: string, subscriptionIds: string[], pusher: Pusher): Promise<void> {
+  const { rows } = await pool.query<{ title: string; body: string; name: string; slug: string }>(
+    "select c.title, c.body, e.name, e.slug from campaigns c join establishments e on e.id = c.establishment_id where c.id = $1",
+    [campaignId],
+  );
+  const campaign = rows[0];
+  if (!campaign) return;
+  const { rows: targets } = await pool.query<PushTarget & { id: string; token: string }>(
+    `select s.id, s.endpoint, s.p256dh, s.auth, l.token from card_subscriptions s join loyalty_cards l on l.id = s.card_id where s.id = any($1::uuid[])`,
+    [subscriptionIds],
+  );
+  const results = await Promise.allSettled(
+    targets.map(async (target) => {
+      const message: PushMessage = { title: `${campaign.name}: ${campaign.title}`, body: campaign.body, url: `/c/${campaign.slug}/${target.token}`, tag: `shop-${campaignId}` };
+      const outcome = await pusher.send(target, message, campaignId.replaceAll("-", ""));
+      if (outcome === "gone") await pool.query("delete from card_subscriptions where id = $1", [target.id]);
+      return outcome;
+    }),
+  );
+  const sent = results.filter((r) => r.status === "fulfilled" && r.value === "sent").length;
+  if (sent > 0) await pool.query("update campaigns set sent = sent + $2 where id = $1", [campaignId, sent]);
 }
 
 /** Deletes expired API idempotency records and finished rate-limit windows. */
@@ -117,6 +166,18 @@ export async function clearExpiredApiRecords(pool: Pool): Promise<number> {
   );
   const rate = await pool.query(`delete from api_rate where window_start < now() - interval '1 hour'`);
   return (idempotency.rowCount ?? 0) + (rate.rowCount ?? 0);
+}
+
+/** Deletes public request counters after their window and sold-out marks that ended. */
+export async function clearPublicRecords(pool: Pool): Promise<void> {
+  await pool.query("delete from public_rate where window_start < now() - interval '1 hour'");
+  await pool.query("delete from item_sold_out where until < now()");
+}
+
+/** Erases shops whose owner asked for it 30 days ago. The rule itself lives in the database function. */
+export async function eraseLeavingShops(pool: Pool): Promise<number> {
+  const { rows } = await pool.query<{ n: number }>("select erase_leaving_shops() as n");
+  return rows[0].n;
 }
 
 /**
@@ -144,7 +205,7 @@ export async function clearOldTicketPii(pool: Pool, batch = 500): Promise<number
        limit $1
        for update skip locked
      )
-     update tickets t set customer_name = null, note = null, pii_cleared_at = now()
+     update tickets t set customer_name = null, note = null, car_details = null, pii_cleared_at = now()
      from old where t.id = old.id`,
     [batch],
   );

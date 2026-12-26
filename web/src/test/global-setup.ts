@@ -22,6 +22,11 @@ export default async function setup(project: TestProject): Promise<() => Promise
     throw new Error("TEST_ADMIN_DATABASE_URL is not set: integration tests need a PostgreSQL admin connection");
   }
 
+  // Runs side by side (`vitest run --shard=1/3` and so on) each need their own
+  // login roles: a run sets new passwords on its roles when it starts.
+  const suffix = process.env.TEST_ROLE_SUFFIX ?? "";
+  if (!/^[a-z0-9_]{0,10}$/.test(suffix)) throw new Error("TEST_ROLE_SUFFIX: up to 10 lowercase letters, digits or _");
+  const [ownerRole, appRole, workerRole] = ["owner", "app", "worker"].map((role) => `nidaa_test_${role}${suffix}`);
   const ownerPassword = randomBytes(24).toString("hex");
   const appPassword = randomBytes(24).toString("hex");
   const databaseName = `nidaa_test_${process.pid}_${Date.now()}`;
@@ -33,16 +38,16 @@ export default async function setup(project: TestProject): Promise<() => Promise
     if (rowCount === 0) await admin.query(`create role ${base} nologin nosuperuser nobypassrls`);
   }
   const workerPassword = randomBytes(24).toString("hex");
-  await ensureRole(admin, "nidaa_test_worker", workerPassword, "nosuperuser nobypassrls nocreatedb nocreaterole inherit");
-  await admin.query("grant nidaa_worker to nidaa_test_worker");
-  await ensureRole(admin, "nidaa_test_owner", ownerPassword, "nosuperuser nobypassrls nocreaterole");
-  await ensureRole(admin, "nidaa_test_app", appPassword, "nosuperuser nobypassrls nocreatedb nocreaterole inherit");
-  await admin.query("grant nidaa_app to nidaa_test_app");
-  await admin.query(`create database ${databaseName} owner nidaa_test_owner`);
+  await ensureRole(admin, workerRole, workerPassword, "nosuperuser nobypassrls nocreatedb nocreaterole inherit");
+  await admin.query(`grant nidaa_worker to ${workerRole}`);
+  await ensureRole(admin, ownerRole, ownerPassword, "nosuperuser nobypassrls nocreaterole");
+  await ensureRole(admin, appRole, appPassword, "nosuperuser nobypassrls nocreatedb nocreaterole inherit");
+  await admin.query(`grant nidaa_app to ${appRole}`);
+  await admin.query(`create database ${databaseName} owner ${ownerRole}`);
 
-  const ownerDatabaseUrl = withCredentials(adminUrl, "nidaa_test_owner", ownerPassword, databaseName);
-  const appDatabaseUrl = withCredentials(adminUrl, "nidaa_test_app", appPassword, databaseName);
-  const workerDatabaseUrl = withCredentials(adminUrl, "nidaa_test_worker", workerPassword, databaseName);
+  const ownerDatabaseUrl = withCredentials(adminUrl, ownerRole, ownerPassword, databaseName);
+  const appDatabaseUrl = withCredentials(adminUrl, appRole, appPassword, databaseName);
+  const workerDatabaseUrl = withCredentials(adminUrl, workerRole, workerPassword, databaseName);
 
   const owner = new Client({ connectionString: ownerDatabaseUrl });
   await owner.connect();

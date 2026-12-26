@@ -74,6 +74,27 @@ body {
   font-family: var(--font-sans);
 }
 
+/* A "back" arrow drawn for right-to-left text; it turns around on English pages. */
+[dir="ltr"] .back-arrow {
+  transform: scaleX(-1);
+}
+
+/* Sheets rise into place, and the cart bar slides up when the first item lands. */
+@media (prefers-reduced-motion: no-preference) {
+  .sheet[open] {
+    animation: sheet-up 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .cart-bar {
+    animation: sheet-up 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(1.5rem);
+    opacity: 0;
+  }
+}
+
 /* The page behind an open sheet stays where it is. */
 html:has(dialog[open]) {
   overflow: hidden;
@@ -115,7 +136,16 @@ html:has(dialog[open]) {
   .btn-link {
     @apply text-sm font-medium text-brand underline-offset-4 hover:underline disabled:opacity-60;
   }
+  /* An on/off control that is still a checkbox to the keyboard and to screen readers. */
+  .switch {
+    @apply relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-zinc-400 transition-colors before:absolute before:start-0.5 before:top-0.5 before:h-6 before:w-6 before:rounded-full before:bg-white before:shadow before:transition-[inset-inline-start] checked:bg-emerald-600 checked:before:start-5.5 disabled:cursor-not-allowed disabled:opacity-50;
+  }
   .card {
     @apply flex flex-col gap-1 rounded-xl border border-zinc-200 bg-white p-4 hover:border-brand;
   }
+}
+
+/* An order slip fills an 80 mm roll; everything around it stays off the paper. */
+@page {
+  margin: 4mm;
 }

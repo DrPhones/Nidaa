@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Suspense } from "react";
+import { DashPage } from "@/components/dash-page";
 import { ActionForm } from "@/components/action-form";
 import { listApiKeys } from "@/server/api-keys";
 import { requireOwner } from "@/server/dal";
@@ -58,7 +57,7 @@ async function ApiKeys() {
             </ActionForm>
           </li>
         ))}
-        {keys.length === 0 && <li className="p-3 text-sm text-zinc-500">لا مفاتيح بعد.</li>}
+        {keys.length === 0 && <li className="p-3 text-sm text-zinc-600">لا مفاتيح بعد.</li>}
       </ul>
 
       <h2 className="text-xl font-bold">إشعار نظامك (Webhooks)</h2>
@@ -93,7 +92,7 @@ async function ApiKeys() {
             </ActionForm>
           </li>
         ))}
-        {endpoints.length === 0 && <li className="p-3 text-sm text-zinc-500">لا روابط بعد.</li>}
+        {endpoints.length === 0 && <li className="p-3 text-sm text-zinc-600">لا روابط بعد.</li>}
       </ul>
     </div>
   );
@@ -101,13 +100,8 @@ async function ApiKeys() {
 
 export default function ApiKeysPage() {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 p-6">
-      <Link href="/dashboard" className="btn-link inline-flex min-h-11 items-center self-start">
-        → لوحة التحكم
-      </Link>
-      <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>
-        <ApiKeys />
-      </Suspense>
-    </main>
+    <DashPage>
+      <ApiKeys />
+    </DashPage>
   );
 }

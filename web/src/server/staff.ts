@@ -4,6 +4,7 @@ import { emailSchema } from "./auth/login-codes";
 import { isPgError, withDbContext } from "./db/tenant";
 
 export const MAX_MEMBERS = 50;
+/** Open branches, for a shop whose plan sets no lower limit. */
 export const MAX_BRANCHES = 20;
 
 export type StaffRole = "branch_manager" | "cashier";
@@ -85,6 +86,69 @@ export async function removeStaff(pool: Pool, establishmentId: string, userId: s
   });
 }
 
+export type ChangeResult = { ok: true } | { ok: false; reason: "not_found" | "branch_not_found" };
+
+/** Changes a manager's or cashier's role or branch. Owners are changed only by transferring ownership. */
+export async function updateStaff(
+  pool: Pool,
+  establishmentId: string,
+  userId: string,
+  input: Pick<StaffInput, "role" | "branchId">,
+  actingUserId: string,
+): Promise<ChangeResult> {
+  try {
+    return await withDbContext(pool, { establishmentId, userId: actingUserId }, async (client) => {
+      const { rowCount } = await client.query("update memberships set role = $2::member_role, branch_id = $3 where user_id = $1 and role <> 'owner'", [
+        userId,
+        input.role,
+        input.branchId,
+      ]);
+      return rowCount === 1 ? ({ ok: true } as const) : ({ ok: false, reason: "not_found" } as const);
+    });
+  } catch (error) {
+    if (isPgError(error, "23503")) return { ok: false, reason: "branch_not_found" };
+    throw error;
+  }
+}
+
+/**
+ * Makes a member of the team an owner. With `leave`, the acting owner leaves
+ * the shop in the same transaction, so it is never without an owner.
+ */
+export async function transferOwnership(pool: Pool, establishmentId: string, toUserId: string, actingUserId: string, leave: boolean): Promise<boolean> {
+  if (toUserId === actingUserId) return false;
+  return withDbContext(pool, { establishmentId, userId: actingUserId }, async (client) => {
+    await client.query("select pg_advisory_xact_lock(hashtextextended('members:' || $1, 0))", [establishmentId]);
+    const { rowCount: mine } = await client.query("select 1 from memberships where user_id = $1 and role = 'owner'", [actingUserId]);
+    if (mine !== 1) return false;
+    const { rowCount } = await client.query("update memberships set role = 'owner', branch_id = null where user_id = $1 and role <> 'owner'", [toUserId]);
+    if (rowCount !== 1) return false;
+    if (leave) await client.query("delete from memberships where user_id = $1", [actingUserId]);
+    return true;
+  });
+}
+
+/** A member leaves by themselves. The only owner cannot: they hand the shop over or close it first. */
+export async function leaveShop(pool: Pool, establishmentId: string, userId: string): Promise<boolean> {
+  return withDbContext(pool, { establishmentId, userId }, async (client) => {
+    await client.query("select pg_advisory_xact_lock(hashtextextended('members:' || $1, 0))", [establishmentId]);
+    const { rowCount } = await client.query(
+      `delete from memberships m where m.user_id = $1
+       and (m.role <> 'owner' or exists (select 1 from memberships o where o.role = 'owner' and o.user_id <> $1))`,
+      [userId],
+    );
+    return rowCount === 1;
+  });
+}
+
+/** Closes the person's own account. False while they still belong to a shop. */
+export async function closeAccount(pool: Pool, userId: string): Promise<boolean> {
+  return withDbContext(pool, { userId }, async (client) => {
+    const { rows } = await client.query<{ closed: boolean }>("select close_my_account() as closed");
+    return rows[0].closed;
+  });
+}
+
 // ---- Branches ----
 
 const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "الوقت بصيغة 04:00");
@@ -96,7 +160,7 @@ export const branchInputSchema = z.object({
 });
 export type BranchInput = z.infer<typeof branchInputSchema>;
 
-export type BranchDetails = { id: string; name: string; timezone: string; dayStartsAt: string };
+export type BranchDetails = { id: string; name: string; timezone: string; dayStartsAt: string; closed: boolean };
 
 export type SaveBranchResult =
   | { ok: true; id: string }
@@ -125,10 +189,11 @@ async function validTimezone(pool: Pool, timezone: string): Promise<boolean> {
 
 export async function listBranchDetails(pool: Pool, establishmentId: string): Promise<BranchDetails[]> {
   return withDbContext(pool, { establishmentId }, async (client) => {
-    const { rows } = await client.query<{ id: string; name: string; timezone: string; day_start: string }>(
-      "select id, name, timezone, to_char(business_day_starts_at, 'HH24:MI') as day_start from branches order by created_at",
+    const { rows } = await client.query<{ id: string; name: string; timezone: string; day_start: string; closed: boolean }>(
+      `select id, name, timezone, to_char(business_day_starts_at, 'HH24:MI') as day_start, closed_at is not null as closed
+       from branches order by closed_at is not null, created_at`,
     );
-    return rows.map((r) => ({ id: r.id, name: r.name, timezone: r.timezone, dayStartsAt: r.day_start }));
+    return rows.map((r) => ({ id: r.id, name: r.name, timezone: r.timezone, dayStartsAt: r.day_start, closed: r.closed }));
   });
 }
 
@@ -136,8 +201,11 @@ export async function addBranch(pool: Pool, establishmentId: string, input: Bran
   if (!(await validTimezone(pool, input.timezone))) return { ok: false, reason: "bad_timezone" };
   return withDbContext(pool, { establishmentId }, async (client): Promise<SaveBranchResult> => {
     await lockBranches(client, establishmentId);
-    const { rows: count } = await client.query<{ n: number }>("select count(*)::int as n from branches");
-    if (count[0].n >= MAX_BRANCHES) return { ok: false, reason: "too_many" };
+    const { rows: count } = await client.query<{ n: number; allowed: number | null }>(
+      `select (select count(*)::int from branches where closed_at is null) as n,
+              (select p.max_branches from subscriptions s join plans p on p.id = s.plan_id) as allowed`,
+    );
+    if (count[0].n >= (count[0].allowed ?? MAX_BRANCHES)) return { ok: false, reason: "too_many" };
     if (await nameTaken(client, input.name, null)) return { ok: false, reason: "duplicate_name" };
     const { rows } = await client.query<{ id: string }>(
       `insert into branches (establishment_id, name, timezone, business_day_starts_at) values ($1, $2, $3, $4::time)

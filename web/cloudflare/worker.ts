@@ -6,7 +6,7 @@
 // @ts-ignore
 import openNext from "../.open-next/worker.js";
 import { clearOldRatingComments } from "../src/server/ratings";
-import { clearExpiredApiRecords, clearOldAuthRecords, clearOldTicketPii, clearOldWebhookDeliveries } from "../src/server/worker";
+import { clearExpiredApiRecords, clearOldAuthRecords, clearOldTicketPii, clearOldWebhookDeliveries, clearPublicRecords, eraseLeavingShops } from "../src/server/worker";
 import { httpsRedirect } from "../src/server/https-redirect";
 import { JOB_SCHEDULER_NAME } from "../src/server/platform";
 import type { WorkerEnv } from "./env";
@@ -29,6 +29,9 @@ async function hourly(env: WorkerEnv): Promise<void> {
     await clearOldAuthRecords(pool);
     await clearOldWebhookDeliveries(pool);
     await clearOldRatingComments(pool);
+    await clearPublicRecords(pool);
+    const erased = await eraseLeavingShops(pool);
+    if (erased > 0) console.info(`erased ${erased} shops whose owners asked 30 days ago`);
   } finally {
     await pool.end();
   }

@@ -1,8 +1,10 @@
 import "server-only";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { resolveSession, type AuthState, type Membership } from "./auth/sessions";
 import { getPool } from "./db/pool";
+import { listBranches } from "./establishments";
+import { isPlatformAdmin } from "./platform-admin";
 import { readSessionToken } from "./session-cookie";
 
 /** The signed-in user, or null. Memoized per render pass. */
@@ -32,5 +34,39 @@ export async function requireActive(): Promise<ActiveAuth> {
 export async function requireOwner(): Promise<ActiveAuth> {
   const auth = await requireActive();
   if (auth.active.role !== "owner") redirect("/dashboard");
+  return auth;
+}
+
+/**
+ * People who run a branch: owners any branch, a branch manager their own.
+ * `branchId` is null for an owner; for a manager, every query and action must
+ * be limited to it.
+ */
+export async function requireManager(): Promise<ActiveAuth & { branchId: string | null }> {
+  const auth = await requireActive();
+  if (auth.active.role === "cashier") redirect("/dashboard");
+  return { ...auth, branchId: auth.active.role === "owner" ? null : auth.active.branchId };
+}
+
+/** Whether this member may act on `branchId`, for actions that receive a branch from the browser. */
+export async function mayUseBranch(auth: ActiveAuth, branchId: string): Promise<boolean> {
+  const branches = await listBranches(getPool(), auth.active.establishmentId);
+  return branches.some((b) => b.id === branchId) && (auth.active.role === "owner" || auth.active.branchId === branchId);
+}
+
+/**
+ * Why this shop cannot change anything now, or null. A demo shop is open to
+ * everyone, so what reaches outside it (people, keys, uploads) stays off there.
+ */
+export function blockedReason(auth: ActiveAuth, reachesOutside = false): string | null {
+  if (auth.active.suspended) return "حساب المنشأة موقوف. تواصل معنا لإعادة تشغيله.";
+  if (reachesOutside && auth.active.isDemo) return "هذا الإجراء مغلق في النسخة التجريبية.";
+  return null;
+}
+
+/** Platform administrators: people who run the whole service, not a shop. */
+export async function requirePlatformAdmin(): Promise<AuthState> {
+  const auth = await requireUser();
+  if (!(await isPlatformAdmin(getPool(), auth.userId))) notFound();
   return auth;
 }

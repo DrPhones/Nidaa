@@ -454,7 +454,7 @@ export async function listPublicBranches(pool: Pool, slug: string): Promise<Publ
     const { rows } = await client.query<{ id: string; name: string; street: string | null; district: string | null; city: string | null; maps_url: string | null }>(
       `select b.id, b.name, b.street, b.district, b.city, b.maps_url
        from branches b join establishments e on e.id = b.establishment_id
-       where e.slug = $1 order by b.created_at limit 50`,
+       where e.slug = $1 and b.closed_at is null order by b.created_at limit 50`,
       [slug],
     );
     return rows.map((r) => ({ id: r.id, name: r.name, street: r.street, district: r.district, city: r.city, mapsUrl: r.maps_url }));

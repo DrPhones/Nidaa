@@ -2,19 +2,33 @@ import { randomBytes, randomInt } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { enterTenant, isPgError, withDbContext } from "./db/tenant";
+import { withPublicShop } from "./orders";
+import { overPublicLimit } from "./public-rate";
 import { withTicketToken } from "./tickets";
 
 /** How long after an order the customer can still link it to their card. */
 export const LINK_WINDOW_DAYS = 3;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-export const programSchema = z.object({
-  stampsRequired: z.coerce.number().int().min(2, "من 2 إلى 30 ختماً").max(30, "من 2 إلى 30 ختماً"),
-  reward: z.string().trim().min(1, "اكتب المكافأة").max(100),
-  active: z.boolean(),
-});
-export type ProgramInput = z.infer<typeof programSchema>;
-export type Program = ProgramInput;
+export const programSchema = z
+  .object({
+    /** stamps: one per order. points: per riyal of the order's total. */
+    kind: z.enum(["stamps", "points"]).default("stamps"),
+    /** Stamps or points for one reward. */
+    stampsRequired: z.coerce.number().int(),
+    pointsPerRiyal: z
+      .string()
+      .trim()
+      .regex(/^\d{1,3}(\.\d{1,2})?$/, "النقاط لكل ريال رقم، مثل 1 أو 0.5")
+      .default("1"),
+    reward: z.string().trim().min(1, "اكتب المكافأة").max(100),
+    active: z.boolean(),
+  })
+  .refine((p) => p.kind !== "stamps" || (p.stampsRequired >= 2 && p.stampsRequired <= 30), { message: "من 2 إلى 30 ختماً", path: ["stampsRequired"] })
+  .refine((p) => p.kind !== "points" || (p.stampsRequired >= 10 && p.stampsRequired <= 100_000), { message: "من 10 إلى 100000 نقطة", path: ["stampsRequired"] })
+  .refine((p) => Number(p.pointsPerRiyal) > 0, { message: "النقاط لكل ريال أكبر من صفر", path: ["pointsPerRiyal"] });
+export type ProgramInput = z.input<typeof programSchema>;
+export type Program = z.output<typeof programSchema>;
 
 const cardTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
 export const cardCodeSchema = z
@@ -34,34 +48,40 @@ export async function getProgram(pool: Pool, establishmentId: string): Promise<P
 }
 
 async function programIn(client: PoolClient): Promise<Program | null> {
-  const { rows } = await client.query<{ stamps_required: number; reward: string; active: boolean }>(
-    "select stamps_required, reward, active from loyalty_programs",
+  const { rows } = await client.query<{ kind: Program["kind"]; stamps_required: number; points_per_riyal: string; reward: string; active: boolean }>(
+    "select kind, stamps_required, points_per_riyal, reward, active from loyalty_programs",
   );
   const r = rows[0];
-  return r ? { stampsRequired: r.stamps_required, reward: r.reward, active: r.active } : null;
+  return r ? { kind: r.kind, stampsRequired: r.stamps_required, pointsPerRiyal: r.points_per_riyal, reward: r.reward, active: r.active } : null;
 }
 
 export async function saveProgram(pool: Pool, establishmentId: string, input: ProgramInput): Promise<void> {
   await withDbContext(pool, { establishmentId }, (client) =>
     client.query(
-      `insert into loyalty_programs (establishment_id, stamps_required, reward, active) values ($1, $2, $3, $4)
+      `insert into loyalty_programs (establishment_id, stamps_required, reward, active, kind, points_per_riyal)
+       values ($1, $2, $3, $4, $5, $6::numeric)
        on conflict (establishment_id) do update
-         set stamps_required = excluded.stamps_required, reward = excluded.reward, active = excluded.active, updated_at = now()`,
-      [establishmentId, input.stampsRequired, input.reward, input.active],
+         set stamps_required = excluded.stamps_required, reward = excluded.reward, active = excluded.active,
+             kind = excluded.kind, points_per_riyal = excluded.points_per_riyal, updated_at = now()`,
+      [establishmentId, Number(input.stampsRequired), input.reward, input.active, input.kind ?? "stamps", input.pointsPerRiyal ?? "1"],
     ),
   );
 }
 
-/** Earned stamps (collected, non-test orders) minus stamps spent on rewards, plus orders still on their way. */
-async function balanceOf(client: PoolClient, cardId: string): Promise<{ balance: number; pending: number }> {
+/**
+ * Earned stamps or points (collected, non-test orders) minus those spent on
+ * rewards, plus orders still on their way. Only the programme's own kind
+ * counts: stamps from before a switch to points are kept, not converted.
+ */
+async function balanceOf(client: PoolClient, cardId: string, kind: Program["kind"]): Promise<{ balance: number; pending: number }> {
   const { rows } = await client.query<{ earned: number; pending: number; used: number }>(
     `select
-       (select count(*)::int from loyalty_stamps s join tickets t on t.id = s.ticket_id
-          where s.card_id = $1 and t.status = 'handed_over' and not t.is_test) as earned,
-       (select count(*)::int from loyalty_stamps s join tickets t on t.id = s.ticket_id
-          where s.card_id = $1 and t.status in ('waiting', 'ready', 'seen') and not t.is_test) as pending,
-       (select coalesce(sum(stamps_used), 0)::int from loyalty_redemptions where card_id = $1) as used`,
-    [cardId],
+       (select coalesce(sum(s.units), 0)::int from loyalty_stamps s join tickets t on t.id = s.ticket_id
+          where s.card_id = $1 and s.kind = $2 and t.status = 'handed_over' and not t.is_test) as earned,
+       (select coalesce(sum(s.units), 0)::int from loyalty_stamps s join tickets t on t.id = s.ticket_id
+          where s.card_id = $1 and s.kind = $2 and t.status in ('placed', 'waiting', 'ready', 'seen') and not t.is_test) as pending,
+       (select coalesce(sum(stamps_used), 0)::int from loyalty_redemptions where card_id = $1 and kind = $2) as used`,
+    [cardId, kind],
   );
   return { balance: rows[0].earned - rows[0].used, pending: rows[0].pending };
 }
@@ -83,7 +103,7 @@ async function cardView(client: PoolClient, card: { id: string; token: string; c
   const { rows } = await client.query<{ name: string; slug: string }>(
     "select e.name, e.slug from establishments e where e.id = app_current_establishment()",
   );
-  const { balance, pending } = await balanceOf(client, card.id);
+  const { balance, pending } = await balanceOf(client, card.id, program?.kind ?? "stamps");
   return {
     token: card.token,
     code: card.code,
@@ -140,9 +160,12 @@ export async function linkTicketToCard(pool: Pool, ticketToken: string, cardToke
           card = created.rows[0];
         }
         const linked = await client.query(
-          `insert into loyalty_stamps (establishment_id, card_id, ticket_id) values ($1, $2, $3)
+          // Points come from the order's total; an order without an amount earns none.
+          `insert into loyalty_stamps (establishment_id, card_id, ticket_id, kind, units)
+           select $1, $2, t.id, $4, case when $4 = 'stamps' then 1 else floor(coalesce(t.total, 0) * $5::numeric)::int end
+           from tickets t where t.id = $3
            on conflict (ticket_id) do nothing`,
-          [ticket.establishmentId, card.id, ticket.id],
+          [ticket.establishmentId, card.id, ticket.id, program.kind, program.pointsPerRiyal],
         );
         return { ok: true, card: await cardView(client, card), linked: linked.rowCount === 1 };
       });
@@ -217,18 +240,53 @@ export async function redeemReward(pool: Pool, establishmentId: string, code: st
     await client.query("select pg_advisory_xact_lock(hashtextextended('loyalty_card:' || $1, 0))", [card.id]);
     const program = await programIn(client);
     if (!program?.active) return { ok: false, reason: "no_program" };
-    const { balance } = await balanceOf(client, card.id);
+    const { balance } = await balanceOf(client, card.id, program.kind);
     if (balance < program.stampsRequired) return { ok: false, reason: "not_enough_stamps" };
     await client.query(
-      `insert into loyalty_redemptions (establishment_id, card_id, stamps_used, reward, redeemed_by)
-       values ($1, $2, $3, $4, $5)`,
-      [establishmentId, card.id, program.stampsRequired, program.reward, userId],
+      `insert into loyalty_redemptions (establishment_id, card_id, stamps_used, reward, redeemed_by, kind)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [establishmentId, card.id, program.stampsRequired, program.reward, userId, program.kind],
     );
     return { ok: true, reward: program.reward, stampsLeft: balance - program.stampsRequired };
   });
 }
 
-export type LoyaltyStats = { cards: number; activeCards: number; redemptions: number };
+/**
+ * A card taken from the menu page, before any order. Limited per visitor, so a
+ * script cannot fill the shop with empty cards.
+ */
+export async function createCard(
+  pool: Pool,
+  slug: string,
+  visitor: (establishmentId: string) => Buffer,
+): Promise<{ ok: true; token: string } | { ok: false; reason: "not_found" | "no_program" | "rate_limited" }> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = await withPublicShop(pool, slug, async (client, id) => {
+        const program = await programIn(client);
+        if (!program?.active) return { ok: false, reason: "no_program" } as const;
+        if (await overPublicLimit(client, id, "card", visitor(id))) return { ok: false, reason: "rate_limited" } as const;
+        const { rows } = await client.query<{ token: string }>(
+          "insert into loyalty_cards (establishment_id, token, code) values ($1, $2, $3) returning token",
+          [id, randomBytes(16).toString("base64url"), newCode()],
+        );
+        return { ok: true, token: rows[0].token } as const;
+      });
+      return result ?? { ok: false, reason: "not_found" };
+    } catch (error) {
+      if (isPgError(error, "23505") && attempt < 2) continue;
+      throw error;
+    }
+  }
+}
+
+export type LoyaltyStats = {
+  cards: number;
+  activeCards: number;
+  redemptions: number;
+  /** Card holders with two orders or more in the period: the shop's returning customers. */
+  returning: number;
+};
 
 /** For the reports: cards, cards with a stamp in the period, rewards given in the period. */
 export async function loyaltyStats(pool: Pool, establishmentId: string, days: number): Promise<LoyaltyStats> {
@@ -237,6 +295,10 @@ export async function loyaltyStats(pool: Pool, establishmentId: string, days: nu
       `select (select count(*)::int from loyalty_cards) as "cards",
               (select count(distinct s.card_id)::int from loyalty_stamps s join tickets t on t.id = s.ticket_id
                  where t.status = 'handed_over' and not t.is_test and t.handed_over_at > now() - make_interval(days => $1)) as "activeCards",
+              (select count(*)::int from (
+                 select 1 from loyalty_stamps s join tickets t on t.id = s.ticket_id
+                 where t.status = 'handed_over' and not t.is_test and t.handed_over_at > now() - make_interval(days => $1)
+                 group by s.card_id having count(*) >= 2) again) as "returning",
               (select count(*)::int from loyalty_redemptions where created_at > now() - make_interval(days => $1)) as "redemptions"`,
       [days],
     );

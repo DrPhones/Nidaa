@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_CART_LINES, MAX_LINE_QUANTITY, addLine, formatHalalas, halalas, lineKey, parseCart, priceCart, setLineQuantity, type Catalogue, type CartLine } from "./cart";
+import { MAX_CART_LINES, MAX_LINE_QUANTITY, addLine, formatHalalas, halalas, hasChoices, lineKey, parseCart, priceCart, setLineQuantity, type Catalogue, type CartLine } from "./cart";
 
 const catalogue: Catalogue = {
   latte: {
@@ -13,8 +13,19 @@ const catalogue: Catalogue = {
       { id: "shot", name: "شوت إضافي", price: "3.00" },
       { id: "oat", name: "حليب الشوفان", price: "2.50" },
     ],
+    groups: [],
   },
-  cookie: { name: "كوكيز", price: "0.10", sizes: [], addons: [] },
+  cookie: { name: "كوكيز", price: "0.10", sizes: [], addons: [], groups: [] },
+  tea: {
+    name: "شاي",
+    price: "8.00",
+    sizes: [],
+    addons: [{ id: "mint", name: "نعناع", price: "1.00" }],
+    groups: [
+      { id: "g-sugar", name: "السكر", required: true, max: 1, choices: [{ id: "none", name: "بدون سكر", price: "0.00" }, { id: "mid", name: "وسط", price: "0.00" }] },
+      { id: "g-extra", name: "نكهة", required: false, max: 2, choices: [{ id: "cardamom", name: "هيل", price: "0.50" }, { id: "saffron", name: "زعفران", price: "2.00" }, { id: "rose", name: "ورد", price: "1.00" }] },
+    ],
+  },
 };
 
 const line = (over: Partial<CartLine> = {}): CartLine => ({ itemId: "latte", sizeId: null, addonIds: [], quantity: 1, ...over });
@@ -136,5 +147,29 @@ describe("parseCart", () => {
       { itemId: "latte", sizeId: null, addonIds: [], quantity: 3 },
     ]);
     expect(parsed).toEqual([{ itemId: "latte", sizeId: null, addonIds: [], quantity: MAX_LINE_QUANTITY }]);
+  });
+});
+
+describe("groups of choices", () => {
+  const tea = (addonIds: string[]) => priceCart([line({ itemId: "tea", addonIds })], catalogue);
+
+  it("prices the choices and names them before the add-ons", () => {
+    expect(tea(["mint", "saffron", "mid"]).lines[0]).toMatchObject({ unit: 1100, detail: "وسط، زعفران، نعناع" });
+  });
+
+  it("drops a line whose required group has no answer, or that picks too many", () => {
+    expect(tea(["saffron"]).lines).toEqual([]);
+    expect(tea(["none", "mid"]).lines).toEqual([]);
+    expect(tea(["mid", "cardamom", "saffron", "rose"]).lines).toEqual([]);
+  });
+
+  it("drops a line whose choice left the menu", () => {
+    expect(tea(["mid", "gone"]).lines).toEqual([]);
+  });
+
+  it("asks before adding only when there is something to ask", () => {
+    expect(hasChoices(catalogue.tea)).toBe(true);
+    expect(hasChoices(catalogue.latte)).toBe(true);
+    expect(hasChoices(catalogue.cookie)).toBe(false);
   });
 });

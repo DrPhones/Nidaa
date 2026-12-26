@@ -2,18 +2,26 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { chime, unlockSound } from "@/components/chime";
+import { CarIcon, CheckIcon } from "@/components/icons";
+import type { OrderType } from "@/lib/business-kind";
+import { CUSTOMER_TEXT, type CustomerText } from "@/lib/customer-text";
+import type { Lang } from "@/lib/i18n";
+import type { TicketStatus } from "@/server/tickets";
 import { LoyaltyBox } from "./loyalty-box";
 import { initialPushState, registerSubscription, type PushState } from "./push-state";
-import { RatingForm, type RatingState } from "./rating-form";
+import { RatingForm } from "./rating-form";
 
-type Status = "waiting" | "ready" | "seen" | "handed_over" | "cancelled";
-
-const LABEL: Record<Status, string> = {
-  waiting: "قيد التحضير",
-  ready: "طلبك جاهز! تفضّل بالاستلام",
-  seen: "طلبك جاهز! تفضّل بالاستلام",
-  handed_over: "تم الاستلام. بالعافية!",
-  cancelled: "أُلغي الطلب",
+/** What changes while the customer waits, polled from the server. */
+export type LiveState = {
+  status: TicketStatus;
+  coming: boolean;
+  arrived: boolean;
+  paid: boolean;
+  expectedAt: number | null;
+  cancelReason: string | null;
+  canRate: boolean;
+  rated: boolean;
+  googleReviewUrl: string | null;
 };
 
 function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
@@ -33,8 +41,7 @@ function isStandalone(): boolean {
 }
 
 function detectPush(token: string, vapidPublicKey: string | null, ticketOpen: boolean): Promise<PushState> {
-  const supported =
-    "serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined" && !!vapidPublicKey;
+  const supported = "serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined" && !!vapidPublicKey;
   return initialPushState({
     supported,
     needsHomeScreen: isIos() && !isStandalone(),
@@ -49,30 +56,61 @@ function detectPush(token: string, vapidPublicKey: string | null, ticketOpen: bo
   });
 }
 
+/** Sent, preparing, ready, collected: where the order is now. */
+function Steps({ status, online, t }: { status: TicketStatus; online: boolean; t: CustomerText }) {
+  const steps = [...(online ? [t.steps.placed] : []), t.steps.waiting, t.steps.ready, t.steps.done];
+  const reached = { placed: 0, waiting: 1, ready: 2, seen: 2, handed_over: 3, cancelled: -1 }[status] - (online ? 0 : 1);
+  if (status === "cancelled") return null;
+  return (
+    <ol className="flex w-full max-w-sm items-start">
+      {steps.map((name, i) => {
+        const done = i < reached || status === "handed_over";
+        const now = i === reached && !done;
+        return (
+          <li key={name} aria-current={now ? "step" : undefined} className="relative flex flex-1 flex-col items-center gap-1.5 text-xs">
+            {i > 0 && <span aria-hidden="true" className={`absolute end-1/2 top-3 h-0.5 w-full ${i <= reached ? "bg-brand" : "bg-zinc-200"}`} />}
+            <span
+              aria-hidden="true"
+              className={`relative z-1 flex h-6 w-6 items-center justify-center rounded-full ${done ? "bg-brand text-white" : now ? "border-2 border-brand bg-white" : "border-2 border-zinc-300 bg-white"}`}
+            >
+              {done ? <CheckIcon size={14} /> : now ? <span className="h-2 w-2 rounded-full bg-brand motion-safe:animate-pulse" /> : null}
+            </span>
+            <span className={now || done ? "font-semibold text-zinc-900" : "text-zinc-600"}>{name}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function TicketLive({
   token,
+  lang,
   number,
-  initialStatus,
-  initialComing,
-  initialRating,
+  online,
+  orderType,
+  initial,
   vapidPublicKey,
   loyalty,
 }: {
   token: string;
+  lang: Lang;
   number: string;
-  initialStatus: Status;
-  initialComing: boolean;
-  initialRating: RatingState;
+  online: boolean;
+  orderType: OrderType;
+  initial: LiveState;
   vapidPublicKey: string | null;
-  /** The shop's stamp program, when it has an active one for this order. */
-  loyalty: { slug: string; program: { stampsRequired: number; reward: string } } | null;
+  /** The shop's loyalty programme, when it has an active one for this order. */
+  loyalty: { slug: string; program: { kind: "stamps" | "points"; stampsRequired: number; reward: string } } | null;
 }) {
-  const [status, setStatus] = useState<Status>(initialStatus);
-  const [coming, setComing] = useState(initialComing);
-  const [rating, setRating] = useState<RatingState>(initialRating);
+  const t = CUSTOMER_TEXT[lang];
+  const [live, setLive] = useState<LiveState>(initial);
+  const { status } = live;
   const [push, setPush] = useState<PushState>("unknown");
+  const [cancelling, setCancelling] = useState<"no" | "asking" | "sending" | "too_late">("no");
   const reportedSeen = useRef(false);
   const ready = status === "ready" || status === "seen";
+  const preparing = status === "placed" || status === "waiting";
 
   // Poll the status until the order is closed.
   useEffect(() => {
@@ -82,23 +120,19 @@ export function TicketLive({
       try {
         const response = await fetch(`/api/t/${token}`, { cache: "no-store" });
         if (response.ok) {
-          const body = (await response.json()) as { status: Status; coming: boolean } & RatingState;
-          if (!stopped) {
-            setStatus(body.status);
-            setComing(body.coming);
-            setRating({ canRate: body.canRate, rated: body.rated, googleReviewUrl: body.googleReviewUrl });
-          }
+          const body = (await response.json()) as LiveState;
+          if (!stopped) setLive(body);
         }
       } catch {
         // Offline for a moment: try again on the next tick.
       }
     };
-    const timer = setInterval(tick, status === "waiting" ? 4000 : 8000);
+    const timer = setInterval(tick, ready ? 8000 : 4000);
     return () => {
       stopped = true;
       clearInterval(timer);
     };
-  }, [status, token]);
+  }, [status, ready, token]);
 
   // When ready: ring, vibrate, and tell the server the customer has seen it (stops re-rings).
   useEffect(() => {
@@ -117,24 +151,40 @@ export function TicketLive({
 
   // Push support can only be detected in the browser, so it is read after mount.
   // A subscription left from an earlier order is registered for this one too.
+  const openAtFirst = initial.status === "waiting" || initial.status === "placed";
   useEffect(() => {
     let cancelled = false;
-    void detectPush(token, vapidPublicKey, initialStatus === "waiting").then((next) => {
+    void detectPush(token, vapidPublicKey, openAtFirst).then((next) => {
       if (!cancelled) setPush(next);
     });
     return () => {
       cancelled = true;
     };
-  }, [initialStatus, token, vapidPublicKey]);
+  }, [openAtFirst, token, vapidPublicKey]);
 
-  const sayComing = useCallback(async () => {
-    setComing(true);
+  /** Tells the shop something about the customer; the flag goes back when the server did not take it. */
+  const tell = useCallback(
+    async (what: "coming" | "arrived") => {
+      setLive((l) => ({ ...l, [what]: true }));
+      try {
+        const response = await fetch(`/api/t/${token}/${what}`, { method: "POST" });
+        const body = response.ok ? ((await response.json()) as Partial<LiveState>) : {};
+        setLive((l) => ({ ...l, [what]: body[what] === true }));
+      } catch {
+        setLive((l) => ({ ...l, [what]: false }));
+      }
+    },
+    [token],
+  );
+
+  const cancel = useCallback(async () => {
+    setCancelling("sending");
     try {
-      const response = await fetch(`/api/t/${token}/coming`, { method: "POST" });
-      const body = response.ok ? ((await response.json()) as { coming: boolean }) : { coming: false };
-      setComing(body.coming);
+      const response = await fetch(`/api/t/${token}/cancel`, { method: "POST" });
+      if (response.ok) setLive((l) => ({ ...l, status: "cancelled" }));
+      setCancelling(response.ok ? "no" : "too_late");
     } catch {
-      setComing(false);
+      setCancelling("asking");
     }
   }, [token]);
 
@@ -158,69 +208,92 @@ export function TicketLive({
     }
   }, [token, vapidPublicKey]);
 
+  const label = ready ? t.status.ready[orderType] : t.status[status as Exclude<TicketStatus, "ready" | "seen">];
+  const time = live.expectedAt && new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-GB", { hour: "numeric", minute: "2-digit", hour12: true }).format(live.expectedAt);
+
   return (
     <>
-      <div className="flex flex-1 flex-col items-center justify-center gap-6 p-6 text-center" onClick={unlockSound}>
-        <p className="text-sm text-zinc-500">رقم طلبك</p>
-        <p
-          className={`text-7xl font-black tracking-wider ${ready ? "text-brand" : "text-zinc-900"}`}
-          dir="ltr"
-          aria-live="polite"
-        >
-          {number}
+      <div className="flex flex-1 flex-col items-center justify-center gap-6 px-4 py-8 text-center" onClick={unlockSound}>
+        <div className="flex flex-col items-center gap-1">
+          <p className="text-sm text-zinc-600">{t.yourOrder}</p>
+          <p className={`text-7xl font-black tracking-wide ${ready ? "text-brand" : "text-zinc-900"}`} dir="ltr">
+            {number}
+          </p>
+        </div>
+        <p role="status" className={`rounded-2xl px-6 py-4 text-xl font-bold text-balance ${ready ? "bg-brand text-white motion-safe:animate-pulse" : "bg-white text-zinc-900 ring-1 ring-zinc-200"}`}>
+          {label}
         </p>
-        <p
-          role="status"
-          className={`rounded-2xl px-6 py-4 text-xl font-bold ${ready ? "bg-brand text-white motion-safe:animate-pulse" : "bg-zinc-100 text-zinc-800"}`}
-        >
-          {LABEL[status]}
-        </p>
+        <Steps status={status} online={online} t={t} />
+        {status === "waiting" && time && <p className="text-zinc-700">{t.expected(time)}</p>}
+        {status === "cancelled" && live.cancelReason && <p className="max-w-sm text-zinc-700">{t.shopSaid(live.cancelReason)}</p>}
+        {online && !["cancelled", "handed_over"].includes(status) && <p className="text-sm font-medium text-zinc-700">{live.paid ? t.paid : t.unpaid}</p>}
 
+        {orderType === "car" && (status === "waiting" || ready) && (
+          <>
+            {live.arrived ? (
+              <p className="text-sm font-medium text-emerald-700">{t.arrivedDone}</p>
+            ) : (
+              <button onClick={() => tell("arrived")} className={`${ready ? "btn-primary" : "btn-secondary"} inline-flex min-h-12 items-center gap-2`}>
+                <CarIcon />
+                {t.arrived}
+              </button>
+            )}
+          </>
+        )}
         {ready &&
-          (coming ? (
-            <p className="text-sm text-emerald-700">أبلغنا الموظفين أنك في الطريق.</p>
+          orderType === "pickup" &&
+          (live.coming ? (
+            <p className="text-sm font-medium text-emerald-700">{t.comingDone}</p>
           ) : (
-            <button onClick={sayComing} className="btn-primary">
-              أنا جاي
+            <button onClick={() => tell("coming")} className="btn-primary min-h-12">
+              {t.coming}
             </button>
           ))}
 
-        {status === "handed_over" && <RatingForm key={String(rating.canRate)} token={token} state={rating} />}
+        {status === "handed_over" && <RatingForm key={String(live.canRate)} token={token} state={live} t={t} />}
 
-        {status === "waiting" && (
+        {preparing && (
           <div className="flex max-w-sm flex-col items-center gap-3">
             {push === "off" && (
               <>
-                <button onClick={enablePush} className="btn-primary">
-                  نبّهني لما يجهز طلبي
+                <button onClick={enablePush} className="btn-primary min-h-12">
+                  {t.notifyMe}
                 </button>
-                <p className="text-xs text-zinc-500">
-                  للتنبيه بهذا الطلب فقط، ونحذفه بعد الاستلام.{" "}
-                  <a href="/privacy" className="underline">
-                    الخصوصية
-                  </a>
-                </p>
+                <p className="text-xs text-zinc-600">{t.notifyPrivacy}</p>
               </>
             )}
-            {push === "on" && <p className="text-sm text-emerald-700">التنبيهات مفعّلة. نرسل لك إشعاراً لما يجهز طلبك.</p>}
-            {push === "denied" && (
-              <p className="text-sm text-zinc-600">التنبيهات مرفوضة في المتصفح. أبقِ هذه الصفحة مفتوحة وسنرن لما يجهز.</p>
-            )}
-            {push === "needs-home-screen" && (
-              <p className="text-sm text-zinc-600">
-                على iPhone: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية» وافتح الطلب منها لتصلك التنبيهات. أو أبقِ
-                هذه الصفحة مفتوحة.
-              </p>
-            )}
-            {(push === "unsupported" || push === "error") && (
-              <p className="text-sm text-zinc-600">أبقِ هذه الصفحة مفتوحة وسنرن لما يجهز طلبك.</p>
-            )}
+            {push === "on" && <p className="text-sm font-medium text-emerald-700">{t.notifyOn}</p>}
+            {push === "denied" && <p className="text-sm text-zinc-700">{t.notifyDenied}</p>}
+            {push === "needs-home-screen" && <p className="text-sm text-zinc-700">{t.notifyIphone}</p>}
+            {(push === "unsupported" || push === "error") && <p className="text-sm text-zinc-700">{t.notifyKeepOpen}</p>}
           </div>
+        )}
+
+        {status === "placed" &&
+          (cancelling === "asking" || cancelling === "sending" ? (
+            <div role="group" aria-label={t.cancelQuestion} className="flex flex-wrap items-center justify-center gap-2">
+              <p className="font-medium">{t.cancelQuestion}</p>
+              <button disabled={cancelling === "sending"} onClick={cancel} className="btn-danger min-h-11">
+                {t.cancelYes}
+              </button>
+              <button autoFocus onClick={() => setCancelling("no")} className="btn-secondary min-h-11 py-2 text-sm">
+                {t.back}
+              </button>
+            </div>
+          ) : (
+            <button onClick={() => setCancelling("asking")} className="btn-link min-h-11 text-red-700">
+              {t.cancelOrder}
+            </button>
+          ))}
+        {cancelling === "too_late" && (
+          <p role="alert" className="max-w-sm text-sm text-red-700">
+            {t.cancelTooLate}
+          </p>
         )}
       </div>
       {loyalty && status !== "cancelled" && (
-        <div className="flex justify-center px-6 pb-4">
-          <LoyaltyBox token={token} slug={loyalty.slug} program={loyalty.program} collected={status === "handed_over"} />
+        <div className="px-4 pb-4">
+          <LoyaltyBox token={token} slug={loyalty.slug} program={loyalty.program} collected={status === "handed_over"} t={t} />
         </div>
       )}
     </>

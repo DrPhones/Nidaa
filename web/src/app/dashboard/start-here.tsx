@@ -14,15 +14,16 @@ export async function StartHere({ establishmentId }: { establishmentId: string }
   const steps: Step[] = [
     { done: progress.hasItems, todo: "أضف أصناف المنيو", doneText: "أضفت أصناف المنيو", href: "/dashboard/menu" },
     { done: progress.hasPublishedItem, todo: "انشر المنيو للعملاء", doneText: "نشرت المنيو", href: "/dashboard/menu" },
-    { done: printed, todo: "اطبع باركود المنيو للطاولات", doneText: "طبعت باركود المنيو", href: "/dashboard/menu/qr" },
+    { done: printed, todo: "اطبع باركود المنيو", doneText: "طبعت باركود المنيو", href: "/dashboard/menu/qr" },
+    { done: progress.takesOrders, todo: "شغّل الطلب من الجوال", doneText: "شغّلت الطلب من الجوال", href: "/dashboard/ordering" },
     { done: progress.hasTicket, todo: "أنشئ أول طلب", doneText: "أنشأت أول طلب", href: "/dashboard/tickets" },
-    { done: progress.hasScreen, todo: "اربط شاشة المطبخ أو الصالة", doneText: "ربطت شاشة", href: "/dashboard/screens" },
+    { done: progress.hasScreen, todo: "اربط شاشة التحضير أو الصالة", doneText: "ربطت شاشة", href: "/dashboard/screens" },
   ];
   const done = steps.filter((s) => s.done).length;
   if (done === steps.length) return null;
 
   return (
-    <section aria-labelledby="start-here" className="flex flex-col gap-2 rounded-xl border border-zinc-200 bg-white p-4">
+    <section aria-labelledby="start-here" className="flex flex-col gap-2 rounded-2xl border border-zinc-200 bg-white p-4">
       <h2 id="start-here" className="text-lg font-semibold">
         ابدأ من هنا
       </h2>

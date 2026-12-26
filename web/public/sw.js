@@ -19,7 +19,7 @@ self.addEventListener("push", (event) => {
       lang: "ar",
       dir: "rtl",
       icon: "/icon.svg",
-      data: { url: typeof data.url === "string" && data.url.startsWith("/t/") ? data.url : "/" },
+      data: { url: typeof data.url === "string" && (data.url.startsWith("/t/") || data.url.startsWith("/c/")) ? data.url : "/" },
     }),
   );
 });

@@ -123,6 +123,7 @@ describe("branches", () => {
       name: "جدة - التحلية",
       timezone: "Asia/Dubai",
       dayStartsAt: "06:00",
+      closed: false,
     });
     // A ticket in the new branch uses its settings.
     const t = await createTicket(app, shop.establishmentId, ticketInputSchema.parse({ branchId: added.id, number: "1" }), "dashboard");

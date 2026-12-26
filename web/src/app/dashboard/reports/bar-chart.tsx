@@ -29,7 +29,7 @@ export function BarChart({
           </div>
         ))}
       </div>
-      <div className="flex gap-0.5 text-[10px] text-zinc-600" aria-hidden="true">
+      <div className="flex gap-0.5 text-xs text-zinc-600" aria-hidden="true">
         {bars.map((b, i) => (
           <span key={b.label} className="max-w-12 flex-1 text-center" dir="ltr">
             {i % labelEvery === 0 ? b.label : ""}
@@ -40,7 +40,7 @@ export function BarChart({
         <summary className="cursor-pointer py-3 text-zinc-600">عرض الأرقام</summary>
         <table className="mt-2 w-full text-start">
           <thead>
-            <tr className="text-zinc-500">
+            <tr className="text-zinc-600">
               <th className="text-start font-medium">البند</th>
               <th className="text-start font-medium">{unit}</th>
             </tr>

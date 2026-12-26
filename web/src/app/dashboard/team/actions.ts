@@ -11,21 +11,46 @@ import {
   setBranchLocation,
   type LocationSuggestion,
 } from "@/server/branch-location";
-import { requireOwner } from "@/server/dal";
+import { closeBranch, reopenBranch } from "@/server/branch-settings";
+import { blockedReason, mayUseBranch, requireManager, requireOwner, type ActiveAuth } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { appUrl } from "@/server/http";
-import { addBranch, addStaff, branchInputSchema, MAX_BRANCHES, MAX_MEMBERS, removeStaff, staffInputSchema, updateBranch } from "@/server/staff";
+import {
+  addBranch,
+  addStaff,
+  branchInputSchema,
+  listStaff,
+  MAX_BRANCHES,
+  MAX_MEMBERS,
+  removeStaff,
+  staffInputSchema,
+  updateBranch,
+  updateStaff,
+} from "@/server/staff";
 
 export type AddStaffState = ActionState & { loginUrl?: string; email?: string };
 
+const notYours: ActionState = { message: "لا تملك صلاحية على هذا العضو" };
+
+/** A branch manager manages the cashiers of their own branch; everyone else is the owner's to change. */
+async function mayManage(auth: ActiveAuth, userId: string): Promise<boolean> {
+  if (auth.active.role === "owner") return true;
+  const member = (await listStaff(getPool(), auth.active.establishmentId)).find((m) => m.userId === userId);
+  return member?.role === "cashier" && member.branchId !== null && member.branchId === auth.active.branchId;
+}
+
 export async function addStaffAction(_: AddStaffState, formData: FormData): Promise<AddStaffState> {
-  const auth = await requireOwner();
+  const auth = await requireManager();
+  // Sends a person an account: closed in a demo shop.
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   const input = staffInputSchema.safeParse({
     email: formData.get("email"),
     role: formData.get("role"),
     branchId: formData.get("branchId"),
   });
   if (!input.success) return { message: input.error.issues[0]?.message ?? "بيانات غير صحيحة" };
+  if (auth.active.role !== "owner" && (input.data.role !== "cashier" || !(await mayUseBranch(auth, input.data.branchId)))) return notYours;
   const result = await addStaff(getPool(), auth.active.establishmentId, input.data, auth.userId);
   refresh();
   if (result.ok) {
@@ -45,10 +70,23 @@ export async function addStaffAction(_: AddStaffState, formData: FormData): Prom
   return { message: messages[result.reason] };
 }
 
-export async function removeStaffAction(_: ActionState, formData: FormData): Promise<ActionState> {
+export async function updateStaffAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const input = z
+    .object({ userId: z.uuid(), role: z.enum(["branch_manager", "cashier"]), branchId: z.uuid() })
+    .safeParse({ userId: formData.get("userId"), role: formData.get("role"), branchId: formData.get("branchId") });
+  if (!input.success) return { message: "بيانات غير صحيحة" };
+  const result = await updateStaff(getPool(), auth.active.establishmentId, input.data.userId, input.data, auth.userId);
+  refresh();
+  if (result.ok) return { ok: true, message: "حُفظ" };
+  return { message: result.reason === "branch_not_found" ? "الفرع غير موجود" : "العضو غير موجود" };
+}
+
+export async function removeStaffAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireManager();
   const id = z.uuid().safeParse(formData.get("userId"));
   if (!id.success) return { message: "عضو غير معروف" };
+  if (!(await mayManage(auth, id.data))) return notYours;
   const ok = await removeStaff(getPool(), auth.active.establishmentId, id.data, auth.userId);
   refresh();
   return ok ? { ok: true } : { message: "لا يمكن إزالة هذا العضو" };
@@ -80,6 +118,27 @@ export async function saveBranchAction(_: ActionState, formData: FormData): Prom
   return { message: messages[result.reason] };
 }
 
+export async function closeBranchAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
+  const id = z.uuid().safeParse(formData.get("branchId"));
+  if (!id.success) return { message: "الفرع غير موجود" };
+  const result = await closeBranch(getPool(), auth.active.establishmentId, id.data, auth.userId);
+  refresh();
+  if (result === "ok") return { ok: true };
+  return { message: { not_found: "الفرع غير موجود", last_branch: "هذا فرعك الوحيد. أضف فرعاً آخر أولاً.", open_orders: "في الفرع طلبات لم تنتهِ. سلّمها أو ألغِها أولاً." }[result] };
+}
+
+export async function reopenBranchAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const auth = await requireOwner();
+  const id = z.uuid().safeParse(formData.get("branchId"));
+  if (!id.success) return { message: "الفرع غير موجود" };
+  const done = await reopenBranch(getPool(), auth.active.establishmentId, id.data, auth.userId);
+  refresh();
+  return done ? { ok: true } : { message: "الفرع غير موجود" };
+}
+
 export type LookupLocationState = { ok: boolean; message: string; suggestion?: LocationSuggestion };
 
 const COPY_LONG_LINK = "افتح الرابط في المتصفح وانسخ الرابط الطويل من شريط العنوان، أو اكتب العنوان بنفسك.";
@@ -91,6 +150,8 @@ const COPY_LONG_LINK = "افتح الرابط في المتصفح وانسخ ا�
  */
 export async function lookupBranchLocationAction(url: string): Promise<LookupLocationState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { ok: false, message: blocked };
   if (typeof url !== "string") return { ok: false, message: BAD_MAPS_LINK_MESSAGE };
   // A link that is not a map link costs nothing and contacts nothing; only real lookups are counted.
   if (!parseGoogleMapsUrl(url)) return { ok: false, message: BAD_MAPS_LINK_MESSAGE };
@@ -120,6 +181,8 @@ export async function lookupBranchLocationAction(url: string): Promise<LookupLoc
 
 export async function saveBranchLocationAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked };
   const text = (name: string) => {
     const value = formData.get(name);
     return typeof value === "string" ? value : "";

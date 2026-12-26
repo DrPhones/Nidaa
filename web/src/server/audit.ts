@@ -1,7 +1,19 @@
 import type { Pool } from "pg";
 import { withDbContext } from "./db/tenant";
 
-export type AuditAction = "staff.added" | "staff.removed" | "item.price_changed" | "reward.redeemed";
+export type AuditAction =
+  | "staff.added"
+  | "staff.removed"
+  | "staff.role_changed"
+  | "item.price_changed"
+  | "reward.redeemed"
+  | "shop.renamed"
+  | "shop.deletion_requested"
+  | "shop.deletion_cancelled"
+  | "branch.closed"
+  | "branch.reopened"
+  | "order.payment_changed"
+  | "campaign.sent";
 
 export type AuditEvent = {
   id: string;

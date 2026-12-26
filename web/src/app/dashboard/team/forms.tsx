@@ -8,6 +8,7 @@ import {
   lookupBranchLocationAction,
   saveBranchAction,
   saveBranchLocationAction,
+  updateStaffAction,
   type AddStaffState,
   type LookupLocationState,
 } from "./actions";
@@ -41,7 +42,8 @@ function LoginNote({ state }: { state: AddStaffState }) {
   );
 }
 
-export function AddStaffForm({ branches }: { branches: { id: string; name: string }[] }) {
+/** `managers`: whether this person may also add branch managers (owners only). */
+export function AddStaffForm({ branches, managers }: { branches: { id: string; name: string }[]; managers: boolean }) {
   return (
     <ActionForm
       action={addStaffAction}
@@ -56,7 +58,7 @@ export function AddStaffForm({ branches }: { branches: { id: string; name: strin
         <span className="text-sm font-medium">الدور</span>
         <select name="role" className="input" defaultValue="cashier">
           <option value="cashier">كاشير</option>
-          <option value="branch_manager">مدير فرع</option>
+          {managers && <option value="branch_manager">مدير فرع</option>}
         </select>
       </label>
       <label className="flex flex-col gap-1">
@@ -70,6 +72,32 @@ export function AddStaffForm({ branches }: { branches: { id: string; name: strin
         </select>
       </label>
       <button className="btn-primary">إضافة</button>
+    </ActionForm>
+  );
+}
+
+export function StaffRoleForm({ userId, role, branchId, branches }: { userId: string; role: "branch_manager" | "cashier"; branchId: string | null; branches: { id: string; name: string }[] }) {
+  return (
+    <ActionForm action={updateStaffAction} className="flex flex-wrap items-end gap-2">
+      <input type="hidden" name="userId" value={userId} />
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">الدور</span>
+        <select name="role" className="input" defaultValue={role}>
+          <option value="cashier">كاشير</option>
+          <option value="branch_manager">مدير فرع</option>
+        </select>
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium">الفرع</span>
+        <select name="branchId" className="input" defaultValue={branchId ?? undefined}>
+          {branches.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button className="btn-secondary min-h-11">حفظ</button>
     </ActionForm>
   );
 }

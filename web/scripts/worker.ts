@@ -8,7 +8,9 @@ import {
   clearOldAuthRecords,
   clearOldTicketPii,
   clearOldWebhookDeliveries,
+  clearPublicRecords,
   deliverDueWebhooks,
+  eraseLeavingShops,
   processDueJobs,
 } from "../src/server/worker";
 
@@ -38,6 +40,9 @@ async function pushLoop(): Promise<void> {
         await clearOldAuthRecords(pool);
         await clearOldWebhookDeliveries(pool);
         await clearOldRatingComments(pool);
+        await clearPublicRecords(pool);
+        const erased = await eraseLeavingShops(pool);
+        if (erased > 0) console.info(`erased ${erased} shops whose owners asked 30 days ago`);
         lastCleanup = Date.now();
       }
       // Poll fast while there is work, otherwise once a second.

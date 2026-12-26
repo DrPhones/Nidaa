@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { z } from "zod";
+import type { BusinessKind } from "@/lib/business-kind";
 import { isPgError, withDbContext } from "./db/tenant";
 import { MAX_ITEM_PHOTO_BYTES, MAX_ITEM_PHOTOS, detectImageType, type ImageMediaType, type StoredPhoto } from "./images";
 
@@ -17,6 +18,18 @@ export const ALLERGENS = [
 ] as const;
 export type Allergen = (typeof ALLERGENS)[number];
 
+/** Short marks on an item, in the order they show. */
+export const BADGES = ["popular", "new", "signature", "seasonal", "spicy", "vegetarian"] as const;
+export type Badge = (typeof BADGES)[number];
+export const BADGE_LABELS: Record<Badge, { ar: string; en: string }> = {
+  popular: { ar: "الأكثر طلباً", en: "Most ordered" },
+  new: { ar: "جديد", en: "New" },
+  signature: { ar: "مميّزنا", en: "Our signature" },
+  seasonal: { ar: "موسمي", en: "Seasonal" },
+  spicy: { ar: "حار", en: "Spicy" },
+  vegetarian: { ar: "نباتي", en: "Vegetarian" },
+};
+
 export const ALLERGEN_LABELS: Record<Allergen, string> = {
   gluten: "قمح (غلوتين)",
   dairy: "حليب",
@@ -28,6 +41,19 @@ export const ALLERGEN_LABELS: Record<Allergen, string> = {
   fish: "سمك",
   shellfish: "قشريات",
   mustard: "خردل",
+};
+
+export const ALLERGEN_LABELS_EN: Record<Allergen, string> = {
+  gluten: "wheat (gluten)",
+  dairy: "milk",
+  eggs: "eggs",
+  nuts: "nuts",
+  peanuts: "peanuts",
+  sesame: "sesame",
+  soy: "soy",
+  fish: "fish",
+  shellfish: "shellfish",
+  mustard: "mustard",
 };
 
 const optionalText = (max: number) =>
@@ -71,22 +97,29 @@ export const itemInputSchema = z.object({
     .transform((v) => (v ? Number(v) : null))
     .refine((v) => v === null || v <= 10000, "السعرات حتى 10000"),
   allergens: z.array(z.enum(ALLERGENS)).max(ALLERGENS.length).default([]),
+  badges: z.array(z.enum(BADGES)).max(BADGES.length).default([]),
 });
 export type ItemInput = z.infer<typeof itemInputSchema>;
 
-/** A size (full price in that size) or an add-on (extra on top). Shown on the menu only. */
+/** A size (full price in that size), an add-on (extra on top), or a choice of one of the item's groups (extra, usually zero). */
 export type MenuOption = { id: string; kind: OptionKind; nameAr: string; nameEn: string | null; price: string };
-export type OptionKind = "size" | "addon";
+export type OptionKind = "size" | "addon" | "choice";
+/** A question about the item: kind of milk, sugar level, how it is cooked. */
+export type MenuGroup = { id: string; nameAr: string; nameEn: string | null; required: boolean; maxChoices: number; choices: MenuOption[] };
 export const MAX_SIZES_PER_ITEM = 8;
 export const MAX_ADDONS_PER_ITEM = 20;
+export const MAX_GROUPS_PER_ITEM = 8;
+export const MAX_CHOICES_PER_GROUP = 15;
 
 export const optionInputSchema = z.object({
   itemId: z.uuid(),
-  kind: z.enum(["size", "addon"]),
+  kind: z.enum(["size", "addon", "choice"]),
+  /** The group a choice belongs to. */
+  groupId: z.uuid().nullish().transform((v) => v ?? null),
   nameAr: z.string().trim().min(1, "اكتب اسم الخيار").max(60),
   nameEn: optionalText(60),
   price: priceSchema,
-});
+}).refine((o) => (o.kind === "choice") === (o.groupId !== null), { message: "اختر المجموعة", path: ["groupId"] });
 export type OptionInput = z.infer<typeof optionInputSchema>;
 
 export type MenuItem = {
@@ -104,7 +137,10 @@ export type MenuItem = {
   soldOut: boolean;
   /** Set when the item has a photo; changes when the photo does, so its address can be cached for good. */
   photoVersion: number | null;
+  /** Sizes and add-ons. */
   options: MenuOption[];
+  groups: MenuGroup[];
+  badges: Badge[];
 };
 
 export type MenuSection = { id: string; nameAr: string; nameEn: string | null; items: MenuItem[] };
@@ -122,10 +158,11 @@ type ItemRow = {
   status: "draft" | "published";
   price_needs_review: boolean;
   sold_out: boolean;
+  badges: Badge[];
 };
 
 const ITEM_COLUMNS = `id, section_id, name_ar, name_en, description_ar, description_en, price, calories,
-  allergens, status, price_needs_review, coalesce(sold_out_until > now(), false) as sold_out`;
+  allergens, status, price_needs_review, badges, coalesce(sold_out_until > now(), false) as sold_out`;
 
 function toItem(r: ItemRow): MenuItem {
   return {
@@ -143,22 +180,39 @@ function toItem(r: ItemRow): MenuItem {
     soldOut: r.sold_out,
     photoVersion: null,
     options: [],
+    groups: [],
+    badges: r.badges,
   };
 }
 
-/** Four queries, no N+1: sections, items, options and which items have a photo (never the photo bytes), grouped in memory. */
+/** Five queries, no N+1: sections, items, groups, options and which items have a photo (never the photo bytes), grouped in memory. */
 async function readMenu(client: import("pg").PoolClient): Promise<MenuSection[]> {
   const sections = await client.query<{ id: string; name_ar: string; name_en: string | null }>(
-    "select id, name_ar, name_en from menu_sections order by position, created_at",
+    "select id, name_ar, name_en from menu_sections order by position, created_at, id",
   );
-  const items = await client.query<ItemRow>(`select ${ITEM_COLUMNS} from menu_items order by position, created_at`);
-  const options = await client.query<{ id: string; item_id: string; kind: OptionKind; name_ar: string; name_en: string | null; price: string }>(
-    "select id, item_id, kind, name_ar, name_en, price from menu_item_options order by kind desc, position, created_at",
+  const items = await client.query<ItemRow>(`select ${ITEM_COLUMNS} from menu_items order by position, created_at, id`);
+  const groups = await client.query<{ id: string; item_id: string; name_ar: string; name_en: string | null; required: boolean; max_choices: number }>(
+    "select id, item_id, name_ar, name_en, required, max_choices from menu_item_groups order by position, created_at, id",
+  );
+  const groupsByItem = new Map<string, MenuGroup[]>();
+  const groupById = new Map<string, MenuGroup>();
+  for (const g of groups.rows) {
+    const group: MenuGroup = { id: g.id, nameAr: g.name_ar, nameEn: g.name_en, required: g.required, maxChoices: g.max_choices, choices: [] };
+    groupById.set(g.id, group);
+    groupsByItem.set(g.item_id, [...(groupsByItem.get(g.item_id) ?? []), group]);
+  }
+  const options = await client.query<{ id: string; item_id: string; group_id: string | null; kind: OptionKind; name_ar: string; name_en: string | null; price: string }>(
+    "select id, item_id, group_id, kind, name_ar, name_en, price from menu_item_options order by kind desc, position, created_at, id",
   );
   const byItem = new Map<string, MenuOption[]>();
   for (const o of options.rows) {
+    const option: MenuOption = { id: o.id, kind: o.kind, nameAr: o.name_ar, nameEn: o.name_en, price: o.price };
+    if (o.group_id) {
+      groupById.get(o.group_id)?.choices.push(option);
+      continue;
+    }
     const list = byItem.get(o.item_id) ?? [];
-    list.push({ id: o.id, kind: o.kind, nameAr: o.name_ar, nameEn: o.name_en, price: o.price });
+    list.push(option);
     byItem.set(o.item_id, list);
   }
   const photos = await client.query<{ item_id: string; version: string }>(
@@ -168,7 +222,7 @@ async function readMenu(client: import("pg").PoolClient): Promise<MenuSection[]>
   const bySection = new Map<string, MenuItem[]>();
   for (const row of items.rows) {
     const list = bySection.get(row.section_id) ?? [];
-    list.push({ ...toItem(row), photoVersion: photoVersion.get(row.id) ?? null, options: byItem.get(row.id) ?? [] });
+    list.push({ ...toItem(row), photoVersion: photoVersion.get(row.id) ?? null, options: byItem.get(row.id) ?? [], groups: groupsByItem.get(row.id) ?? [] });
     bySection.set(row.section_id, list);
   }
   return sections.rows.map((s) => ({ id: s.id, nameAr: s.name_ar, nameEn: s.name_en, items: bySection.get(s.id) ?? [] }));
@@ -179,7 +233,7 @@ export function getMenu(pool: Pool, establishmentId: string): Promise<MenuSectio
   return withDbContext(pool, { establishmentId }, readMenu);
 }
 
-export type PublicMenu = { name: string; tagline: string | null; sections: MenuSection[] };
+export type PublicMenu = { name: string; tagline: string | null; businessKind: BusinessKind; sections: MenuSection[] };
 
 /**
  * The menu a customer sees. Runs with only the public slug set, so row level
@@ -188,13 +242,13 @@ export type PublicMenu = { name: string; tagline: string | null; sections: MenuS
 export async function getPublicMenu(pool: Pool, slug: string): Promise<PublicMenu | null> {
   if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug)) return null;
   return withDbContext(pool, { publicSlug: slug }, async (client) => {
-    const { rows } = await client.query<{ name: string; tagline: string | null }>(
-      "select name, tagline from establishments where slug = $1",
+    const { rows } = await client.query<{ name: string; tagline: string | null; business_kind: BusinessKind }>(
+      "select name, tagline, business_kind from establishments where slug = $1",
       [slug],
     );
     if (!rows[0]) return null;
     const sections = (await readMenu(client)).filter((s) => s.items.length > 0);
-    return { name: rows[0].name, tagline: rows[0].tagline, sections };
+    return { name: rows[0].name, tagline: rows[0].tagline, businessKind: rows[0].business_kind, sections };
   });
 }
 
@@ -247,8 +301,8 @@ export async function createItem(pool: Pool, establishmentId: string, input: Ite
     return await withDbContext(pool, { establishmentId }, async (client) => {
       const { rows } = await client.query<{ id: string }>(
         `insert into menu_items
-           (establishment_id, section_id, name_ar, name_en, description_ar, description_en, price, calories, allergens, position)
-         values ($1, $2, $3, $4, $5, $6, $7::numeric, $8, $9,
+           (establishment_id, section_id, name_ar, name_en, description_ar, description_en, price, calories, allergens, badges, position)
+         values ($1, $2, $3, $4, $5, $6, $7::numeric, $8, $9, $10,
                  (select coalesce(max(position) + 1, 0) from menu_items where section_id = $2))
          returning id`,
         [
@@ -261,6 +315,7 @@ export async function createItem(pool: Pool, establishmentId: string, input: Ite
           input.price,
           input.calories,
           input.allergens,
+          input.badges,
         ],
       );
       return { ok: true, id: rows[0].id } as const;
@@ -285,7 +340,7 @@ export async function updateItem(
       // Saving the form is the owner confirming the price, so the review flag clears.
       const res = await client.query(
         `update menu_items set section_id = $2, name_ar = $3, name_en = $4, description_ar = $5,
-           description_en = $6, price = $7::numeric, calories = $8, allergens = $9, price_needs_review = false
+           description_en = $6, price = $7::numeric, calories = $8, allergens = $9, badges = $10, price_needs_review = false
          where id = $1`,
         [
           itemId,
@@ -297,6 +352,7 @@ export async function updateItem(
           input.price,
           input.calories,
           input.allergens,
+          input.badges,
         ],
       );
       return res.rowCount === 1 ? ({ ok: true, id: itemId } as const) : ({ ok: false, reason: "not_found" } as const);
@@ -392,22 +448,29 @@ export async function publishAllDrafts(
 }
 
 export type AddOptionResult = { ok: true; id: string } | { ok: false; reason: "not_found" | "too_many" | "duplicate" };
+const OPTION_LIMIT: Record<OptionKind, number> = { size: MAX_SIZES_PER_ITEM, addon: MAX_ADDONS_PER_ITEM, choice: MAX_CHOICES_PER_GROUP };
 
-/** Adds a size or an add-on to an item. The item row is locked so the per-item limit holds under concurrent adds. */
-export async function addOption(pool: Pool, establishmentId: string, input: OptionInput): Promise<AddOptionResult> {
+/** Adds a size, an add-on or a group's choice to an item. The item row is locked so the per-item limit holds under concurrent adds. */
+export async function addOption(pool: Pool, establishmentId: string, option: Omit<OptionInput, "groupId"> & { groupId?: string | null }): Promise<AddOptionResult> {
+  const input = { ...option, groupId: option.groupId ?? null };
   try {
     return await withDbContext(pool, { establishmentId }, async (client): Promise<AddOptionResult> => {
       const item = await client.query("select id from menu_items where id = $1 for update", [input.itemId]);
       if (item.rowCount !== 1) return { ok: false, reason: "not_found" };
+      if (input.groupId) {
+        const group = await client.query("select 1 from menu_item_groups where id = $1 and item_id = $2", [input.groupId, input.itemId]);
+        if (group.rowCount !== 1) return { ok: false, reason: "not_found" };
+      }
       const { rows } = await client.query<{ n: number; next: number }>(
-        "select count(*)::int as n, coalesce(max(position) + 1, 0)::int as next from menu_item_options where item_id = $1 and kind = $2",
-        [input.itemId, input.kind],
+        `select count(*)::int as n, coalesce(max(position) + 1, 0)::int as next from menu_item_options
+         where item_id = $1 and kind = $2 and group_id is not distinct from $3`,
+        [input.itemId, input.kind, input.groupId],
       );
-      if (rows[0].n >= (input.kind === "size" ? MAX_SIZES_PER_ITEM : MAX_ADDONS_PER_ITEM)) return { ok: false, reason: "too_many" };
+      if (rows[0].n >= OPTION_LIMIT[input.kind]) return { ok: false, reason: "too_many" };
       const inserted = await client.query<{ id: string }>(
-        `insert into menu_item_options (establishment_id, item_id, kind, name_ar, name_en, price, position)
-         values ($1, $2, $3, $4, $5, $6::numeric, $7) returning id`,
-        [establishmentId, input.itemId, input.kind, input.nameAr, input.nameEn, input.price, rows[0].next],
+        `insert into menu_item_options (establishment_id, item_id, kind, name_ar, name_en, price, position, group_id)
+         values ($1, $2, $3, $4, $5, $6::numeric, $7, $8) returning id`,
+        [establishmentId, input.itemId, input.kind, input.nameAr, input.nameEn, input.price, rows[0].next, input.groupId],
       );
       return { ok: true, id: inserted.rows[0].id };
     });

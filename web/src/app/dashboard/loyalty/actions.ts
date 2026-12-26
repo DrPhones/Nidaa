@@ -2,18 +2,23 @@
 
 import { refresh } from "next/cache";
 import type { ActionState } from "@/components/action-form";
-import { integerField } from "@/lib/digits";
-import { requireActive, requireOwner } from "@/server/dal";
+import { decimalField, integerField } from "@/lib/digits";
+import { blockedReason, requireActive, requireOwner } from "@/server/dal";
 import { getPool } from "@/server/db/pool";
 import { cardCodeSchema, findCardByCode, programSchema, redeemReward, saveProgram, type StaffCard } from "@/server/loyalty";
 
 export async function saveProgramAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
+  const blocked = blockedReason(auth);
+  if (blocked) return { message: blocked };
+  const kind = formData.get("kind") === "points" ? "points" : "stamps";
   // «٦» typed on an Arabic keyboard is 6; anything that is not a whole number gets an Arabic message.
-  const stamps = integerField(formData.get("stampsRequired"));
-  if (typeof stamps !== "string" || !/^\d{1,2}$/.test(stamps)) return { message: "عدد الأختام من 2 إلى 30" };
+  const required = integerField(formData.get("stampsRequired"));
+  if (typeof required !== "string" || !/^\d{1,6}$/.test(required)) return { message: kind === "points" ? "عدد النقاط من 10 إلى 100000" : "عدد الأختام من 2 إلى 30" };
   const input = programSchema.safeParse({
-    stampsRequired: stamps,
+    kind,
+    stampsRequired: required,
+    pointsPerRiyal: kind === "points" ? decimalField(formData.get("pointsPerRiyal")) : undefined,
     reward: formData.get("reward"),
     active: formData.get("active") === "on",
   });
@@ -44,8 +49,8 @@ export async function redeemAction(_: LookupState, formData: FormData): Promise<
   if (result.ok) return { ok: true, card, message: `صُرفت المكافأة: ${result.reward}` };
   const messages = {
     card_not_found: "لا توجد بطاقة بهذا الرمز",
-    no_program: "برنامج الأختام متوقف",
-    not_enough_stamps: "الأختام لا تكفي للمكافأة",
+    no_program: "البرنامج متوقف",
+    not_enough_stamps: "الرصيد لا يكفي للمكافأة",
   } as const;
   return { card, message: messages[result.reason] };
 }

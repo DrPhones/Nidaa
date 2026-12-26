@@ -120,7 +120,7 @@ export default function ReviewPage() {
       <Link href="/dashboard/menu" className="btn-link inline-flex min-h-11 items-center self-start">
         → المنيو
       </Link>
-      <Suspense fallback={<p className="text-sm text-zinc-500">جارٍ التحميل…</p>}>
+      <Suspense fallback={<p className="text-sm text-zinc-600">جارٍ التحميل…</p>}>
         <Review />
       </Suspense>
     </main>
