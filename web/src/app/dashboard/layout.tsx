@@ -20,11 +20,15 @@ async function Frame() {
     <>
       <aside className="flex flex-col gap-6 border-zinc-200 bg-white p-4 max-lg:border-b lg:sticky lg:top-0 lg:h-dvh lg:w-64 lg:shrink-0 lg:overflow-y-auto lg:border-e print:hidden">
         <div className="flex items-start justify-between gap-3 lg:flex-col lg:px-3">
-          <div className="flex min-w-0 flex-col">
+          <div className="flex max-w-full min-w-0 flex-col">
             <span className="truncate text-lg font-bold">{active.establishmentName}</span>
-            <span className="truncate text-sm text-zinc-600">
-              {ROLE_LABEL[active.role]} · <bdi>{auth.email}</bdi>
-            </span>
+            <span className="text-sm text-zinc-600">{active.isDemo ? `${ROLE_LABEL[active.role]} · حساب تجريبي` : ROLE_LABEL[active.role]}</span>
+            {/* Left to right, so a long address loses its end and not its beginning. */}
+            {!active.isDemo && (
+              <span dir="ltr" className="truncate text-end text-sm text-zinc-600">
+                {auth.email}
+              </span>
+            )}
           </div>
           <Link href={`/m/${active.establishmentSlug}`} target="_blank" className="btn-link inline-flex min-h-11 shrink-0 items-center max-lg:-mt-2">
             افتح المنيو

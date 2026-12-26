@@ -42,6 +42,9 @@ export const ITEMS: CountForms = { one: "صنف واحد", two: "صنفان", fe
 export const SECTIONS: CountForms = { one: "قسم واحد", two: "قسمان", few: "أقسام", many: "قسماً", other: "قسم" };
 export const RATINGS: CountForms = { one: "تقييم واحد", two: "تقييمان", few: "تقييمات", many: "تقييماً", other: "تقييم" };
 export const ORDERS: CountForms = { one: "طلب واحد", two: "طلبان", few: "طلبات", many: "طلباً", other: "طلب" };
+export const CALLS: CountForms = { one: "نداء واحد", two: "نداءان", few: "نداءات", many: "نداءً", other: "نداء" };
+export const DEVICES: CountForms = { one: "جهاز واحد", two: "جهازان", few: "أجهزة", many: "جهازاً", other: "جهاز" };
+export const POINTS: CountForms = { one: "نقطة واحدة", two: "نقطتان", few: "نقاط", many: "نقطة", other: "نقطة" };
 export const SECONDS: CountForms = { one: "ثانية واحدة", two: "ثانيتان", few: "ثوانٍ", many: "ثانية", other: "ثانية" };
 export const MINUTES: CountForms = { one: "دقيقة واحدة", two: "دقيقتان", few: "دقائق", many: "دقيقة", other: "دقيقة" };
 

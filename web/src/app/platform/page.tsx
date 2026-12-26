@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { arabicNoun, ORDERS } from "@/lib/arabic-count";
 import { ActionForm } from "@/components/action-form";
 import { DashPage, DashTitle } from "@/components/dash-page";
 import { BUSINESS } from "@/lib/business-kind";
@@ -96,7 +97,7 @@ async function Platform({ searchParams }: PageProps<"/platform">) {
                   <span className="text-sm text-zinc-600">{BUSINESS[s.kind].name} · <bdi>{s.ownerEmail ?? "بلا مالك"}</bdi> · منذ {day.format(s.createdAt)}</span>
                 </span>
                 <span className="text-sm">
-                  {s.suspendedAt ? <b className="text-red-700">موقوفة</b> : s.deletionRequestedAt ? <b className="text-amber-800">طلبت الحذف</b> : s.status ? STATUS[s.status] : "بلا اشتراك"} · {s.orders30d} طلب في 30 يوماً
+                  {s.suspendedAt ? <b className="text-red-700">موقوفة</b> : s.deletionRequestedAt ? <b className="text-amber-800">طلبت الحذف</b> : s.status ? STATUS[s.status] : "بلا اشتراك"} · {s.orders30d} {arabicNoun(s.orders30d, ORDERS)} في 30 يوماً
                 </span>
               </Link>
             </li>

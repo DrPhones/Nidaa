@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { arabicNoun, DEVICES } from "@/lib/arabic-count";
 import { DashPage, DashTitle } from "@/components/dash-page";
 import { AUDIT_PAGE_SIZE, listAuditEvents, type AuditEvent } from "@/server/audit";
 import { requireOwner } from "@/server/dal";
@@ -35,7 +36,7 @@ function describe({ action, details: d }: AuditEvent): string {
     case "order.payment_changed":
       return `دفع الطلب ${d.number}${d.total ? ` (${d.total} ر.س)` : ""}: من ${PAID[String(d.from)] ?? d.from} إلى ${d.to ? (PAID[String(d.to)] ?? d.to) : "غير مدفوع"}`;
     case "campaign.sent":
-      return `أُرسلت رسالة «${d.title}» إلى ${d.recipients} جهاز`;
+      return `أُرسلت رسالة «${d.title}» إلى ${d.recipients} ${arabicNoun(Number(d.recipients), DEVICES)}`;
   }
 }
 

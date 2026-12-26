@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DashPage, DashTitle } from "@/components/dash-page";
 import { StarIcon } from "@/components/icons";
-import { RATINGS, arabicCount, durationParts, formatDuration } from "@/lib/arabic-count";
+import { ORDERS, RATINGS, arabicCount, durationParts, formatDuration } from "@/lib/arabic-count";
 import { halalas } from "@/lib/cart";
 import { formatPrice } from "@/lib/price";
 import { chooseBranch } from "@/server/branch-choice";
@@ -68,7 +68,7 @@ function Types({ report }: { report: Report }) {
       </ul>
       {report.onlineOrders > 0 && (
         <p className="text-sm text-zinc-600">
-          من الجوال {report.onlineOrders} طلباً{report.onlineCancelled > 0 && `، وأُلغي منها قبل التحضير ${report.onlineCancelled}`}.
+          من الجوال {arabicCount(report.onlineOrders, ORDERS)}{report.onlineCancelled > 0 && `، وأُلغي منها قبل التحضير ${report.onlineCancelled}`}.
         </p>
       )}
     </div>
@@ -144,7 +144,7 @@ async function Reports({ searchParams }: PageProps<"/dashboard/reports">) {
       </div>
 
       <section aria-label="ملخص الفترة" className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-200 lg:grid-cols-3">
-        <Stat label="المبيعات" value={hasSales ? formatPrice(report.sales.total) : "—"} hint={hasSales ? `من ${report.sales.orders} طلباً مُسلّماً بمبلغ` : "تُحسب من الطلبات التي عليها مبلغ"} />
+        <Stat label="المبيعات" value={hasSales ? formatPrice(report.sales.total) : "—"} hint={hasSales ? `الطلبات المسلّمة بمبلغ: ${report.sales.orders}` : "تُحسب من الطلبات التي عليها مبلغ"} />
         <Stat
           label="متوسط الطلب"
           value={report.sales.average ? formatPrice(report.sales.average) : "—"}

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { arabicNoun, DEVICES } from "@/lib/arabic-count";
 import { DashPage, DashTitle } from "@/components/dash-page";
 import { campaignStatus } from "@/server/campaigns";
 import { requireOwner } from "@/server/dal";
@@ -30,7 +31,7 @@ async function Messages() {
                 <span className="font-semibold">{c.title}</span>
                 <span>{c.body}</span>
                 <span className="text-sm text-zinc-600">
-                  {time.format(c.createdAt)} · وصلت {c.sent} من {c.recipients} جهاز
+                  {time.format(c.createdAt)} · وصلت {c.sent} من {c.recipients} {arabicNoun(c.recipients, DEVICES)}
                 </span>
               </li>
             ))}

@@ -1,3 +1,4 @@
+import { MINUTES, POINTS, STAMPS, arabicCount, arabicNoun } from "./arabic-count";
 import type { OrderType } from "./business-kind";
 import type { Lang } from "./i18n";
 import { DAY_NAMES, type OpenState } from "./hours";
@@ -101,7 +102,7 @@ const ar = {
   carNeeded: "اكتب وصف السيارة لنعرفها",
   when: "متى تريده؟",
   asap: "بأسرع وقت",
-  inMinutes: (n: number) => `بعد ${n} دقيقة`,
+  inMinutes: (n: number) => `بعد ${n} ${arabicNoun(n, MINUTES)}`,
   note: "ملاحظة للمحل",
   notePlaceholder: "مثل: بدون بصل، أو الثلج قليل",
   promo: "كود الخصم",
@@ -120,7 +121,7 @@ const ar = {
   payAtTable: "الدفع عند الكاشير أو مع الموظف: نقداً أو بالشبكة.",
   send: "أرسل الطلب",
   sending: "جارٍ الإرسال…",
-  usualWait: (n: number) => `التحضير المعتاد نحو ${n} دقيقة`,
+  usualWait: (n: number) => `التحضير المعتاد نحو ${n} ${arabicNoun(n, MINUTES)}`,
   orderProblem: {
     not_found: "المحل غير متاح الآن.",
     not_enabled: "هذا الفرع لا يستقبل طلبات من الجوال الآن. اعرض سلتك على الكاشير.",
@@ -184,8 +185,8 @@ const ar = {
   // ---- Card ----
   card: { stamps: "بطاقة الأختام", points: "بطاقة النقاط" },
   cardOffer: {
-    stamps: (n: number, reward: string) => `${n} أختام = ${reward}`,
-    points: (n: number, reward: string) => `${n} نقطة = ${reward}`,
+    stamps: (n: number, reward: string) => `${arabicCount(n, STAMPS)} = ${reward}`,
+    points: (n: number, reward: string) => `${n} ${arabicNoun(n, POINTS)} = ${reward}`,
   },
   getCard: "احصل على بطاقتك",
   getCardHint: "مجاناً، بلا رقم جوال ولا اسم",
