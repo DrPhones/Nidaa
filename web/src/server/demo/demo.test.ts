@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { existsSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { Pool } from "pg";
 import { withDbContext } from "../db/tenant";
 import { getMenu } from "../menu";
@@ -7,6 +8,7 @@ import { getScreenView, listTodayTickets } from "../tickets";
 import { listTables } from "../tables";
 import { DEMO_SHOPS, type DemoKey } from "./data";
 import { PUBLIC_LIMITS } from "../public-rate";
+import { DEMO_PHOTOS, restoreDemoPhotos } from "./photos";
 import { demoId, demoLinks, demoUser, mayEnterDemo, resetDemo, resetDemosDaily } from "./seed";
 
 let app: Pool;
@@ -73,6 +75,32 @@ describe.each(Object.keys(DEMO_SHOPS) as DemoKey[])("the %s demo", (key) => {
     const visitor = () => Buffer.alloc(32, key);
     for (let i = 0; i < PUBLIC_LIMITS.demo; i++) expect(await mayEnterDemo(app, key, visitor)).toBe(true);
     expect(await mayEnterDemo(app, key, visitor)).toBe(false);
+  });
+
+  it("gets back only the photos it lacks, and is whole without one that cannot be read", async () => {
+    const [first, second, third] = shop.sections.flatMap((s) => s.items).map((i) => i.key);
+    const itemId = (item: string) => demoId(shop.slug, `item:${item}`);
+    const photo = Buffer.concat([Buffer.from("RIFF\0\0\0\0WEBPVP8 "), Buffer.alloc(40)]);
+    const source = vi.fn(async (path: string) => (path.includes(`/${third}.`) ? Promise.reject(new Error("404")) : photo));
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const restore = () => restoreDemoPhotos(app, key, itemId, id, source, [first, second, third]);
+    expect(await restore()).toBe(2);
+    await withDbContext(app, { establishmentId: id }, (client) => client.query("delete from menu_item_photos where item_id = $1", [itemId(second)]));
+    source.mockClear();
+    expect(await restore()).toBe(1);
+    expect(source.mock.calls.map(([path]) => path).sort()).toEqual([second, third].map((k) => `/demo/${shop.slug}/${k}.webp`).sort());
+    const items = (await getMenu(app, id)).flatMap((s) => s.items);
+    expect(items.filter((i) => i.photoVersion !== null).map((i) => i.id).sort()).toEqual([first, second].map(itemId).sort());
+    await withDbContext(app, { establishmentId: id }, (client) => client.query("delete from menu_item_photos where establishment_id = $1", [id]));
+    quiet.mockRestore();
+  });
+
+  it("names only photos whose file and item exist", () => {
+    const keys = shop.sections.flatMap((s) => s.items).map((i) => i.key);
+    for (const item of DEMO_PHOTOS[key]) {
+      expect(keys).toContain(item);
+      expect(existsSync(`public/demo/${shop.slug}/${item}.webp`)).toBe(true);
+    }
   });
 
   it("is not pulled away from somebody who is showing it", async () => {

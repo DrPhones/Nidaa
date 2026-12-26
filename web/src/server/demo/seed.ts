@@ -5,6 +5,7 @@ import { withDbContext } from "../db/tenant";
 import { overPublicLimit } from "../public-rate";
 import { DEMO_SHOPS, type DemoKey, type DemoShop } from "./data";
 import { DEMO_CARDS, liveOrders, pastOrders, type DemoOrder } from "./history";
+import { restoreDemoPhotos } from "./photos";
 
 /**
  * Builds the demo shops and puts them back to their start. Ids, table codes
@@ -298,7 +299,7 @@ export async function resetDemo(pool: Pool, key: DemoKey, options: { onlyIfStale
   const establishmentId = demoId(shop.slug, "shop");
   const users = await demoUsers(pool, shop);
   await createShop(pool, shop, users);
-  return withDbContext(pool, { establishmentId }, async (client) => {
+  const done = await withDbContext(pool, { establishmentId }, async (client) => {
     await client.query("select pg_advisory_xact_lock(hashtextextended('demo:' || $1, 0))", [establishmentId]);
     // Somebody may be showing the shop right now: it is stale only when nothing has happened in it for a while.
     const { rows } = await client.query<{ stale: boolean; just_reset: boolean }>(
@@ -318,6 +319,8 @@ export async function resetDemo(pool: Pool, key: DemoKey, options: { onlyIfStale
     await writeOrders(client, establishmentId, shop);
     return true;
   });
+  if (done) await restoreDemoPhotos(pool, key, (item) => demoId(shop.slug, `item:${item}`), establishmentId);
+  return done;
 }
 
 /** The user behind a demo role, for a one-press entry. Null unless the shop is a demo. */
