@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { formatPrice } from "@/lib/price";
 import { ALLERGEN_LABELS, ALLERGENS, BADGE_LABELS, BADGES, type MenuGroup, type MenuItem, type MenuOption, type MenuSection } from "@/server/menu";
@@ -13,6 +14,7 @@ import {
   updateOptionAction,
 } from "./actions";
 import { ItemPhoto } from "./item-photo";
+import { Shown } from "./menu-filter";
 import { MoveButtons } from "./move-buttons";
 
 export function ItemFields({ sections, item, sectionId }: { sections: MenuSection[]; item?: MenuItem; sectionId: string }) {
@@ -218,14 +220,43 @@ function Choices({ item }: { item: MenuItem }) {
   );
 }
 
-export function ItemRow({ item, sections, first, last }: { item: MenuItem; sections: MenuSection[]; first: boolean; last: boolean }) {
-  const published = item.status === "published";
-  const choices = item.options.length + item.groups.length;
-  const summary = "btn-link flex min-h-11 cursor-pointer items-center";
+/** Everything about one item. On a page of its own: hundreds of these forms on the menu's page made it tens of megabytes. */
+export function ItemEditor({ item, sections }: { item: MenuItem; sections: MenuSection[] }) {
+  const block = "flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5";
   return (
-    <li className="flex flex-col gap-1 p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col">
+    <>
+      <ActionForm action={updateItemAction} className={block}>
+        <input type="hidden" name="itemId" value={item.id} />
+        <ItemFields sections={sections} item={item} sectionId={item.sectionId} />
+        <button className="btn-primary min-h-11 self-start">حفظ</button>
+      </ActionForm>
+      <section className={block}>
+        <h2 className="text-lg font-bold">الصورة</h2>
+        <ItemPhoto itemId={item.id} name={item.nameAr} version={item.photoVersion} />
+      </section>
+      <section className={block}>
+        <h2 className="text-lg font-bold">الأحجام والاختيارات والإضافات</h2>
+        <Choices item={item} />
+      </section>
+      <ActionForm action={deleteItemAction} className="flex flex-col gap-1" confirm={`حذف «${item.nameAr}» من المنيو؟`}>
+        <input type="hidden" name="itemId" value={item.id} />
+        <button className="btn-link min-h-11 self-start text-red-700">احذف الصنف</button>
+      </ActionForm>
+    </>
+  );
+}
+
+/** One line of the menu's list: what the owner changes in the middle of a day, and the way to everything else. */
+export function ItemRow({ item, words, first, last }: { item: MenuItem; words: string; first: boolean; last: boolean }) {
+  const published = item.status === "published";
+  return (
+    <Shown as="li" texts={[words]} className="flex flex-col gap-2 p-4">
+      <div className="flex items-start gap-3">
+        {item.photoVersion !== null && (
+          // eslint-disable-next-line @next/next/no-img-element -- the shop's own small photo, served by our route
+          <img src={`/dashboard/menu/photo/${item.id}?v=${item.photoVersion}`} alt="" width={56} height={56} loading="lazy" className="h-14 w-14 shrink-0 rounded-lg bg-zinc-100 object-cover" />
+        )}
+        <div className="flex min-w-0 flex-1 flex-col">
           <span className="font-semibold">{item.nameAr}</span>
           <bdi className="text-zinc-700">{formatPrice(item.price)}</bdi>
           <span className="mt-1 flex flex-wrap gap-1.5 text-xs font-medium empty:hidden">
@@ -242,6 +273,10 @@ export function ItemRow({ item, sections, first, last }: { item: MenuItem; secti
         <MoveButtons kind="item" id={item.id} name={item.nameAr} first={first} last={last} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        {/* Not fetched ahead: a long menu would ask for hundreds of pages nobody opens. */}
+        <Link href={`/dashboard/menu/item/${item.id}`} prefetch={false} aria-label={`عدّل ${item.nameAr}`} className="btn-secondary inline-flex min-h-11 items-center px-3 py-2 text-sm">
+          تعديل
+        </Link>
         <ActionForm action={togglePublishedAction} className="flex flex-col gap-1">
           <input type="hidden" name="itemId" value={item.id} />
           <input type="hidden" name="publish" value={published ? "0" : "1"} />
@@ -252,29 +287,7 @@ export function ItemRow({ item, sections, first, last }: { item: MenuItem; secti
           <input type="hidden" name="soldOut" value={item.soldOut ? "0" : "1"} />
           <button className="btn-secondary min-h-11 px-3 py-2 text-sm">{item.soldOut ? "متوفر" : "نفد اليوم"}</button>
         </ActionForm>
-        <ActionForm action={deleteItemAction} className="flex flex-col gap-1" confirm={`حذف «${item.nameAr}» من المنيو؟`}>
-          <input type="hidden" name="itemId" value={item.id} />
-          <button className="btn-link min-h-11 px-2 text-red-700">حذف</button>
-        </ActionForm>
       </div>
-      <details>
-        <summary className={summary}>تعديل الاسم والسعر والوصف</summary>
-        <ActionForm action={updateItemAction} className="mt-2 mb-3 flex flex-col gap-3">
-          <input type="hidden" name="itemId" value={item.id} />
-          <ItemFields sections={sections} item={item} sectionId={item.sectionId} />
-          <button className="btn-primary min-h-11 self-start">حفظ</button>
-        </ActionForm>
-      </details>
-      <details>
-        <summary className={summary}>الأحجام والاختيارات والإضافات{choices > 0 && ` (${choices})`}</summary>
-        <Choices item={item} />
-      </details>
-      <details>
-        <summary className={summary}>{item.photoVersion !== null ? "الصورة" : "أضف صورة"}</summary>
-        <div className="mt-1 mb-2">
-          <ItemPhoto itemId={item.id} name={item.nameAr} version={item.photoVersion} />
-        </div>
-      </details>
-    </li>
+    </Shown>
   );
 }

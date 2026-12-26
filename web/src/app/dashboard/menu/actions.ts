@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionState } from "@/components/action-form";
 import { BUSINESS } from "@/lib/business-kind";
@@ -153,9 +154,9 @@ export async function deleteItemAction(_: ActionState, formData: FormData): Prom
   if (blocked) return { message: blocked };
   const id = idSchema.safeParse(formData.get("itemId"));
   if (!id.success) return { message: "صنف غير معروف" };
-  const ok = await deleteItem(getPool(), auth.active.establishmentId, id.data);
-  refresh();
-  return ok ? { ok: true } : { message: "الصنف غير موجود" };
+  if (!(await deleteItem(getPool(), auth.active.establishmentId, id.data))) return { message: "الصنف غير موجود" };
+  // The item's own page is gone with it.
+  redirect("/dashboard/menu");
 }
 
 export async function addOptionAction(_: ActionState, formData: FormData): Promise<ActionState> {
@@ -425,6 +426,13 @@ export async function importMenuUrlAction(_: ActionState, formData: FormData): P
   return importOutcome(result);
 }
 
+const PHOTO_PROBLEMS = {
+  too_big: "الصورة كبيرة. جرّب صورة أخرى.",
+  not_an_image: "الملف ليس صورة PNG أو JPEG أو WebP.",
+  not_found: "الصنف غير موجود",
+  too_many: `وصلت إلى حد ${MAX_ITEM_PHOTOS} صورة للمنيو. احذف صورة قبل إضافة أخرى.`,
+} as const;
+
 export async function setItemPhotoAction(_: ActionState, formData: FormData): Promise<ActionState> {
   const auth = await requireOwner();
   const blocked = blockedReason(auth, true);
@@ -437,13 +445,37 @@ export async function setItemPhotoAction(_: ActionState, formData: FormData): Pr
   const result = await setItemPhoto(getPool(), auth.active.establishmentId, id.data, Buffer.from(await file.arrayBuffer()));
   refresh();
   if (result.ok) return { ok: true, message: "حُفظت الصورة" };
-  const messages = {
-    too_big: "الصورة كبيرة. جرّب صورة أخرى.",
-    not_an_image: "الملف ليس صورة PNG أو JPEG أو WebP.",
-    not_found: "الصنف غير موجود",
-    too_many: `وصلت إلى حد ${MAX_ITEM_PHOTOS} صورة للمنيو. احذف صورة قبل إضافة أخرى.`,
-  } as const;
-  return { message: messages[result.reason] };
+  return { message: PHOTO_PROBLEMS[result.reason] };
+}
+
+/** As many as one request carries: the browser sends a long list in parts, so one lost part is not the whole list. */
+const PHOTOS_PER_REQUEST = 6;
+
+export type PhotoBatchResult = { message?: string; problems: { itemId: string; message: string }[] };
+
+/**
+ * Photos of several items at once: `itemId` and `photo` in pairs. Each is
+ * checked and stored on its own, and what failed is named, so the owner
+ * repeats only that. The page refreshes itself after the last part.
+ */
+export async function setItemPhotosAction(formData: FormData): Promise<PhotoBatchResult> {
+  const auth = await requireOwner();
+  const blocked = blockedReason(auth, true);
+  if (blocked) return { message: blocked, problems: [] };
+  const ids = z.array(idSchema).min(1).max(PHOTOS_PER_REQUEST).safeParse(formData.getAll("itemId"));
+  const files = formData.getAll("photo");
+  if (!ids.success || files.length !== ids.data.length) return { message: "تعذّر قراءة الصور. حدّث الصفحة وحاول مرة أخرى.", problems: [] };
+  const problems: PhotoBatchResult["problems"] = [];
+  for (const [i, itemId] of ids.data.entries()) {
+    const file = files[i];
+    if (!(file instanceof File) || file.size > MAX_ITEM_PHOTO_BYTES) {
+      problems.push({ itemId, message: PHOTO_PROBLEMS.too_big });
+      continue;
+    }
+    const result = await setItemPhoto(getPool(), auth.active.establishmentId, itemId, Buffer.from(await file.arrayBuffer()));
+    if (!result.ok) problems.push({ itemId, message: PHOTO_PROBLEMS[result.reason] });
+  }
+  return { problems };
 }
 
 export async function removeItemPhotoAction(_: ActionState, formData: FormData): Promise<ActionState> {
