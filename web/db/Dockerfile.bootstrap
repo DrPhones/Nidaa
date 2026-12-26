@@ -1,0 +1,6 @@
+# One-off job for Railway (deploy/railway.md): runs db/bootstrap.sql once with
+# the superuser, then exits. Build context: web/.
+FROM postgres:16-bookworm
+COPY db/bootstrap.sql /bootstrap.sql
+COPY db/railway-bootstrap.sh /railway-bootstrap.sh
+CMD ["sh", "/railway-bootstrap.sh"]

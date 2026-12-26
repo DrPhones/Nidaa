@@ -1,0 +1,151 @@
+@import "tailwindcss";
+
+/*
+ * Readex Pro (SIL OFL 1.1, public/fonts/readex-pro-OFL.txt), served from our own
+ * domain: no request to a font service. Variable font, so one small file per
+ * script covers every weight. unicode-range lets the browser fetch only the
+ * scripts a page uses. Files from @fontsource-variable/readex-pro 5.3.1.
+ */
+@font-face {
+  font-family: "Readex Pro";
+  font-style: normal;
+  font-weight: 160 700;
+  font-display: swap;
+  src: url("/fonts/readex-pro-arabic.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E,
+    U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+@font-face {
+  font-family: "Readex Pro";
+  font-style: normal;
+  font-weight: 160 700;
+  font-display: swap;
+  src: url("/fonts/readex-pro-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@theme {
+  /* System fonts remain the fallback while Readex Pro loads (font-display: swap). */
+  --font-sans: "Readex Pro", system-ui, "Segoe UI", Tahoma, "Noto Sans Arabic", "Geeza Pro", sans-serif;
+  --color-brand: #0f766e;
+  --color-brand-dark: #115e59;
+  /* The shop's own colour as it was chosen. On a dark menu "brand" becomes a light tint of it; "shop" never changes. */
+  --color-shop: #0f766e;
+  /* Text and icons placed on the brand colour. */
+  --color-on-brand: #ffffff;
+  /* The background of cards, bars and sheets on customer pages. */
+  --color-surface: #ffffff;
+}
+
+/*
+ * Menu looks. The outer element carries the shop's colour (an inline --color-brand)
+ * and records it as --color-shop; the inner element may then restyle "brand" for
+ * a dark page without losing the original.
+ */
+.menu-shop {
+  --color-shop: var(--color-brand);
+}
+/*
+ * Dark menu: the neutral scale is turned over, so the same classes read light on
+ * dark. A shop colour is always dark enough for white text (checked on save), so
+ * on a dark page it is lightened to stay readable as text and visible as a
+ * button; what sits on it turns dark.
+ */
+.menu-dark {
+  --color-brand: color-mix(in oklab, var(--color-shop) 35%, white);
+  --color-brand-dark: color-mix(in oklab, var(--color-shop) 22%, white);
+  --color-on-brand: #18181b;
+  --color-surface: #18181b;
+  --color-zinc-50: #09090b;
+  --color-zinc-100: #27272a;
+  --color-zinc-200: #3f3f46;
+  --color-zinc-300: #52525b;
+  --color-zinc-400: #71717a;
+  --color-zinc-600: #a1a1aa;
+  --color-zinc-700: #d4d4d8;
+  --color-zinc-800: #e4e4e7;
+  --color-zinc-900: #fafafa;
+  --color-red-700: #f87171;
+  color-scheme: dark;
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+/* A "back" arrow drawn for right-to-left text; it turns around on English pages. */
+[dir="ltr"] .back-arrow {
+  transform: scaleX(-1);
+}
+
+/* Sheets rise into place, and the cart bar slides up when the first item lands. */
+@media (prefers-reduced-motion: no-preference) {
+  .sheet[open] {
+    animation: sheet-up 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .cart-bar {
+    animation: sheet-up 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(1.5rem);
+    opacity: 0;
+  }
+}
+
+/* The page behind an open sheet stays where it is. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+/* Section links glide to their target, unless the visitor asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@layer base {
+  /* Anchors and keyboard focus stop below sticky headers instead of under them. */
+  html {
+    scroll-padding-top: 5rem;
+  }
+  /* One visible focus ring everywhere; components with their own ring set outline-none. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}
+
+
+@layer components {
+  .input {
+    @apply w-full rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-base outline-none focus:border-brand focus:ring-2 focus:ring-brand/20;
+  }
+  .btn-primary {
+    @apply rounded-lg bg-brand px-4 py-2.5 font-semibold text-white hover:bg-brand-dark disabled:opacity-60;
+  }
+  .btn-secondary {
+    @apply rounded-lg border border-zinc-300 bg-white px-4 py-2.5 font-medium hover:bg-zinc-100 disabled:opacity-60;
+  }
+  .btn-danger {
+    @apply rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60;
+  }
+  .btn-link {
+    @apply text-sm font-medium text-brand underline-offset-4 hover:underline disabled:opacity-60;
+  }
+  /* An on/off control that is still a checkbox to the keyboard and to screen readers. */
+  .switch {
+    @apply relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-zinc-400 transition-colors before:absolute before:start-0.5 before:top-0.5 before:h-6 before:w-6 before:rounded-full before:bg-white before:shadow before:transition-[inset-inline-start] checked:bg-emerald-600 checked:before:start-5.5 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .card {
+    @apply flex flex-col gap-1 rounded-xl border border-zinc-200 bg-white p-4 hover:border-brand;
+  }
+}
+
+/* An order slip fills an 80 mm roll; everything around it stays off the paper. */
+@page {
+  margin: 4mm;
+}

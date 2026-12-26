@@ -1,0 +1,51 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Deployment on Cloudflare Workers. Secrets are not in this file: set them with
+  // `wrangler secret put NAME` (see deploy/cloudflare.md).
+  "name": "nidaa-web",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "nidaa-web" }],
+  // Only the custom domain serves the app: no *.workers.dev or preview URLs.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "app.demeure.vip", "custom_domain": true }],
+  // Run next to the database (Supabase, Frankfurt), not next to the visitor: a page makes several
+  // queries one after another, and each would cross the distance. Static files stay at the edge.
+  // Change this together with the database's region.
+  "placement": { "region": "aws:eu-central-1" },
+  // Hyperdrive configs (ids are not secrets; the database passwords live in Hyperdrive).
+  // Caching must stay disabled on both: answers depend on per-transaction settings (RLS).
+  // localConnectionString is used only by local tooling (wrangler dev, and the platform proxy that
+  // `opennextjs-cloudflare deploy` starts in Workers Builds); it is never uploaded. A
+  // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING> variable overrides it. The values are
+  // placeholders, not credentials: no such database exists; Miniflare only insists on the shape.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "5792af61d4ce40619db150897987b959",
+      "localConnectionString": "postgres://placeholder:placeholder@127.0.0.1:5432/placeholder"
+    },
+    {
+      "binding": "HYPERDRIVE_WORKER",
+      "id": "00e5fab78140496eb9785a7e5c6f1214",
+      "localConnectionString": "postgres://placeholder:placeholder@127.0.0.1:5432/placeholder"
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "JOB_SCHEDULER", "class_name": "JobScheduler" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["JobScheduler"] }],
+  // Hourly clean-up and safety net for the job scheduler.
+  "triggers": { "crons": ["17 * * * *"] },
+  "vars": {
+    "APP_URL": "https://app.demeure.vip",
+    "TRUST_PROXY": "1",
+    "CLIENT_IP_HEADER": "cf-connecting-ip",
+    // Public: browsers receive it to subscribe. The private key is a secret.
+    "VAPID_PUBLIC_KEY": "BDt5aoceej04nPL_G3UtbdCNtgUo2FRBZV2Spo9kMm8jxGOfGh6rzv5PDh8tAxaMw0hIYClsQy9X2T7h5fkoep0",
+    "VAPID_SUBJECT": "https://app.demeure.vip",
+    "EMAIL_FROM": "no-reply@demeure.vip"
+  },
+  "observability": { "enabled": true }
+}

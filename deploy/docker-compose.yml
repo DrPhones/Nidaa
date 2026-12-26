@@ -1,0 +1,137 @@
+# Nidaa on one server: PostgreSQL, the web app, the worker, Caddy (automatic
+# HTTPS) and a daily database backup. See deploy/README.md.
+#
+#   cp .env.example .env   # fill in, chmod 600
+#   docker compose up -d --build
+#
+# Only Caddy publishes ports (80, 443). The database is not reachable from outside.
+
+name: nidaa
+
+x-app: &app
+  image: nidaa-web
+  # Built here from ../web, never pulled from a registry.
+  pull_policy: never
+  restart: unless-stopped
+  networks: [internal]
+
+services:
+  db:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [internal]
+
+  # One-shot: creates the three roles and the database (safe to run again).
+  bootstrap:
+    image: postgres:16-bookworm
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD:?set OWNER_DB_PASSWORD in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?set WORKER_DB_PASSWORD in .env}
+    volumes:
+      - ../web/db/bootstrap.sql:/bootstrap.sql:ro
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        psql -v ON_ERROR_STOP=1 -h db -U postgres -d postgres
+        -v owner_password="$$OWNER_DB_PASSWORD" -v app_password="$$APP_DB_PASSWORD"
+        -v worker_password="$$WORKER_DB_PASSWORD" -f /bootstrap.sql
+    networks: [internal]
+
+  # One-shot: applies new migrations as the owner role, then exits.
+  migrate:
+    <<: *app
+    build: ../web
+    restart: "no"
+    depends_on:
+      bootstrap: { condition: service_completed_successfully }
+    environment:
+      MIGRATION_DATABASE_URL: postgres://nidaa_owner:${OWNER_DB_PASSWORD}@db:5432/nidaa
+    command: ["node_modules/.bin/tsx", "scripts/migrate.ts"]
+
+  web:
+    <<: *app
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      DATABASE_URL: postgres://nidaa_app:${APP_DB_PASSWORD}@db:5432/nidaa
+      APP_URL: https://${DOMAIN:?set DOMAIN in .env}
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env}
+      TRUST_PROXY: "1"
+      RESEND_API_KEY: ${RESEND_API_KEY:?set RESEND_API_KEY in .env}
+      EMAIL_FROM: ${EMAIL_FROM:?set EMAIL_FROM in .env}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      MENU_IMPORT_MODEL: ${MENU_IMPORT_MODEL:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:-}
+
+  worker:
+    <<: *app
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      WORKER_DATABASE_URL: postgres://nidaa_worker:${WORKER_DB_PASSWORD}@db:5432/nidaa
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?set VAPID_PUBLIC_KEY in .env}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?set VAPID_PRIVATE_KEY in .env}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:?set VAPID_SUBJECT in .env}
+      WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:-}
+    command: ["node_modules/.bin/tsx", "scripts/worker.ts"]
+    healthcheck:
+      disable: true
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [web]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [internal]
+
+  # Daily compressed dump, kept 14 days. Runs as the superuser: pg_dump must
+  # see every row, and the app roles are limited by row level security.
+  backup:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    # After the migrations: the database must exist before the first dump.
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - backups:/backups
+    entrypoint: ["sh", "/backup.sh"]
+    networks: [internal]
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:
+  backups:
+
+networks:
+  internal:
