@@ -5,6 +5,8 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
 import openNext from "../.open-next/worker.js";
+import { Pool } from "pg";
+import { resetDemosDaily } from "../src/server/demo/seed";
 import { clearOldRatingComments } from "../src/server/ratings";
 import { clearExpiredApiRecords, clearOldAuthRecords, clearOldTicketPii, clearOldWebhookDeliveries, clearPublicRecords, eraseLeavingShops } from "../src/server/worker";
 import { httpsRedirect } from "../src/server/https-redirect";
@@ -34,6 +36,16 @@ async function hourly(env: WorkerEnv): Promise<void> {
     if (erased > 0) console.info(`erased ${erased} shops whose owners asked 30 days ago`);
   } finally {
     await pool.end();
+  }
+  // Demo shops are written as the app role, like any visitor's change to them.
+  const app = new Pool({ connectionString: env.HYPERDRIVE.connectionString, max: 2, connectionTimeoutMillis: 5_000 });
+  app.on("error", () => {});
+  try {
+    await resetDemosDaily(app);
+  } catch (error) {
+    console.error("demo reset failed:", error instanceof Error ? error.message : String(error));
+  } finally {
+    await app.end();
   }
   await env.JOB_SCHEDULER.get(env.JOB_SCHEDULER.idFromName(JOB_SCHEDULER_NAME)).wake();
 }

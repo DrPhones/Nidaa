@@ -10,7 +10,7 @@ export default function robots(): MetadataRoute.Robots {
       userAgent: "*",
       allow: "/",
       // Staff pages and the secret links of orders, screens and cards.
-      disallow: ["/dashboard", "/onboarding", "/api/", "/t/", "/s/", "/c/"],
+      disallow: ["/dashboard", "/onboarding", "/account", "/platform", "/api/", "/t/", "/s/", "/c/", "/m/demo-"],
     },
     sitemap: `${appUrl()}/sitemap.xml`,
   };

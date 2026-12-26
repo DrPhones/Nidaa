@@ -9,10 +9,10 @@ import { ScreenSketch } from "./_marketing/screen-sketch";
 // name is not chosen yet (docs/phase-1-plan.md section 11). No prices either:
 // pricing is still an open owner decision (section 10.1).
 const description =
-  "منيو إلكتروني، ونداء على جوال العميل لما يجهز طلبه، وبطاقة أختام، للمطاعم والمقاهي. بدون تطبيق للعميل وبدون أجهزة نداء.";
+  "منيو إلكتروني، وطلب من الجوال والطاولة، ونداء على جوال العميل لما يجهز طلبه، للمطاعم والكافيهات وكل محل يجهّز طلبات. بدون تطبيق وبدون أجهزة نداء.";
 
 export const metadata: Metadata = {
-  title: "منيو إلكتروني ونداء العميل وبطاقة أختام لمطعمك أو مقهاك",
+  title: "منيو وطلب من الجوال ونداء العميل لكل محل يجهّز طلبات",
   description,
   openGraph: {
     type: "website",
@@ -102,16 +102,16 @@ export default function Home() {
               عميلك يعرف إن <span className="whitespace-nowrap">طلبه جاهز،</span> بدون جهاز نداء
             </h1>
             <p className="max-w-2xl text-lg text-pretty text-zinc-700 sm:text-xl">
-              للمطاعم والمقاهي: العميل يمسح باركود طلبه فتفتح صفحته على جواله، ولما يجهز تتحدّث الصفحة ويوصله تنبيه
-              إذا فعّله. ومعه كمان منيو إلكتروني وبطاقة أختام، بدون تطبيق للعميل وبدون أجهزة نداء.
+              للمطاعم والكافيهات وكل محل يجهّز طلبات: العميل يطلب من طاولته أو سيارته أو الكاشير، ويتابع طلبه من جواله،
+              ولما يجهز يوصله تنبيه إذا فعّله. بدون تطبيق وبدون أجهزة نداء.
             </p>
             <div className="flex w-full flex-col justify-center gap-3 sm:w-auto sm:flex-row">
               <Link href="/login" className="btn-primary px-7 py-3 text-center text-lg">
                 سجّل محلك
               </Link>
-              <a href="#demo" className="btn-secondary px-7 py-3 text-center text-lg">
-                جرّب النداء
-              </a>
+              <Link href="/demo" className="btn-secondary px-7 py-3 text-center text-lg">
+                جرّب مطعم أو كوفي كامل
+              </Link>
             </div>
           </div>
         </section>
@@ -326,9 +326,20 @@ export default function Home() {
 
       <footer className="border-t border-zinc-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-zinc-600 sm:flex-row sm:px-6">
-          <p>منيو إلكتروني ونداء العميل وبطاقة أختام للمطاعم والمقاهي.</p>
+          <p>منيو وطلب من الجوال ونداء العميل لكل محل يجهّز طلبات.</p>
           <nav aria-label="روابط التذييل">
             <ul className="flex flex-wrap items-center justify-center gap-x-5">
+              {[
+                { href: "/pricing", label: "الأسعار" },
+                { href: "/terms", label: "الشروط" },
+                { href: "/en", label: "English" },
+              ].map((l) => (
+                <li key={l.href}>
+                  <Link href={l.href} className="inline-flex min-h-11 min-w-11 items-center justify-center hover:text-brand">
+                    {l.label}
+                  </Link>
+                </li>
+              ))}
               <li>
                 <a
                   href={whatsappUrl}

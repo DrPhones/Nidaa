@@ -6,7 +6,7 @@ import { getReport } from "../reports";
 import { getScreenView, listTodayTickets } from "../tickets";
 import { listTables } from "../tables";
 import { DEMO_SHOPS, type DemoKey } from "./data";
-import { demoId, demoLinks, demoUser, resetDemo } from "./seed";
+import { demoId, demoLinks, demoUser, resetDemo, resetDemosDaily } from "./seed";
 
 let app: Pool;
 beforeAll(() => {
@@ -54,6 +54,15 @@ describe.each(Object.keys(DEMO_SHOPS) as DemoKey[])("the %s demo", (key) => {
 
   it("is not pulled away from somebody who is showing it", async () => {
     expect(await resetDemo(app, key, { onlyIfStale: true })).toBe(false);
+  });
+
+  it("goes back to its start once a day", async () => {
+    expect(await resetDemosDaily(app)).toBe(0);
+    await withDbContext(app, { establishmentId: id }, async (client) => {
+      await client.query("update establishments set demo_reset_at = now() - interval '25 hours' where id = $1", [id]);
+      await client.query("select reset_demo_activity($1)", [id]);
+    });
+    expect(await resetDemosDaily(app)).toBe(1);
   });
 
   it("lets a visitor in as its owner or cashier only", async () => {

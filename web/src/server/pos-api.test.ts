@@ -100,7 +100,10 @@ describe("API keys", () => {
     const { rows } = await withTenant(app, shop.establishmentId, (c) =>
       c.query<{ row: string }>("select row_to_json(k)::text as row from api_keys k"),
     );
-    expect(rows[0].row).not.toContain(key.split("_").pop());
+    // Everything after the prefix is the secret. It may itself contain "_", so it is not found by splitting.
+    const secret = key.slice(apiKey.prefix.length + 1);
+    expect(secret).toHaveLength(43);
+    expect(rows[0].row).not.toContain(secret);
   });
 
   it("gives the same answer for missing, malformed, unknown and revoked keys", async () => {

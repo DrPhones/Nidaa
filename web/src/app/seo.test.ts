@@ -12,7 +12,7 @@ describe("robots and sitemap", () => {
     vi.stubEnv("APP_URL", "https://app.example.com/");
     const rules = robots().rules;
     const disallow = (Array.isArray(rules) ? rules[0] : rules).disallow;
-    for (const path of ["/dashboard", "/onboarding", "/api/", "/t/", "/s/", "/c/"]) {
+    for (const path of ["/dashboard", "/onboarding", "/account", "/platform", "/api/", "/t/", "/s/", "/c/"]) {
       expect(disallow).toContain(path);
     }
     expect(robots().sitemap).toBe("https://app.example.com/sitemap.xml");
@@ -20,6 +20,6 @@ describe("robots and sitemap", () => {
 
   it("list only public pages, on the configured address", () => {
     vi.stubEnv("APP_URL", "https://app.example.com");
-    expect(sitemap().map((e) => e.url)).toEqual(["https://app.example.com/", "https://app.example.com/privacy"]);
+    expect(sitemap().map((e) => e.url)).toEqual(["", "en", "demo", "pricing", "terms", "privacy"].map((p) => `https://app.example.com/${p}`));
   });
 });

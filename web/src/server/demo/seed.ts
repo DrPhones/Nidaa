@@ -334,3 +334,15 @@ export function demoLinks(key: DemoKey) {
     counter: `/s/${demoScreenToken(slug, "counter")}`,
   };
 }
+
+/** For the hourly job: a demo shop left as visitors changed it goes back to its start once a day. Never creates one. */
+export async function resetDemosDaily(pool: Pool): Promise<number> {
+  let done = 0;
+  for (const key of Object.keys(DEMO_SHOPS) as DemoKey[]) {
+    const { rows } = await withDbContext(pool, { establishmentId: demoId(DEMO_SHOPS[key].slug, "shop") }, (client) =>
+      client.query("select 1 from establishments where is_demo and demo_reset_at < now() - interval '24 hours'"),
+    );
+    if (rows.length > 0 && (await resetDemo(pool, key, { onlyIfStale: true }))) done++;
+  }
+  return done;
+}

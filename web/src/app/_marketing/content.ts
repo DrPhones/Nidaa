@@ -2,8 +2,8 @@ import type { IconName } from "./icons";
 
 // Every claim here describes something the app does today, checked against the
 // code (and by an independent review against src/). Nothing that is planned but
-// not built (Wallet cards, AI menu import in production, ready-made POS
-// connectors, pricing) is promised. Change a claim only after checking the code.
+// not built (Wallet cards, online payment, AI menu import in production,
+// ready-made POS connectors) is promised. Change a claim only after checking the code.
 
 export const pains = [
   {
@@ -22,6 +22,11 @@ export const pains = [
 
 export const features: ReadonlyArray<{ icon: IconName; title: string; text: string }> = [
   {
+    icon: "qr",
+    title: "الطلب من الجوال",
+    text: "من الطاولة أو السيارة أو للاستلام. يوصلك الطلب بأصنافه، تقبله أو تعتذر عنه بسبب، والدفع عندك.",
+  },
+  {
     icon: "bell",
     title: "«أنا جاي»",
     text: "زر في صفحة الطلب يبلغ الكاشير إن العميل في الطريق.",
@@ -29,17 +34,17 @@ export const features: ReadonlyArray<{ icon: IconName; title: string; text: stri
   {
     icon: "menu",
     title: "منيو إلكتروني",
-    text: "أقسام وأحجام وإضافات وسعرات حرارية ومسببات حساسية، بالعربي والإنجليزي. الصنف اللي تعلّمه «خلص» يرجع متوفر تلقائياً ثاني يوم.",
+    text: "أحجام وإضافات واختيارات مثل نوع الحليب ودرجة الاستواء، وسعرات ومسببات حساسية، بالعربي والإنجليزي. الصنف اللي تعلّمه «خلص» يرجع متوفر تلقائياً ثاني يوم.",
   },
   {
     icon: "qr",
-    title: "باركود المنيو",
-    text: "اطبعه من لوحة التحكم وحطه على الطاولات أو عند الكاونتر.",
+    title: "باركود لكل طاولة",
+    text: "اطبعه من لوحة التحكم. العميل يطلب من طاولته، وينادي الموظف، ويطلب الحساب.",
   },
   {
     icon: "stamp",
-    title: "بطاقة أختام",
-    text: "بعد ما يفعّلها العميل، كل طلب يفتح صفحته من نفس الجوال ينضاف له ختم بعد الاستلام. والمكافأة يصرفها الكاشير برمز البطاقة.",
+    title: "بطاقة أختام أو نقاط",
+    text: "بعد ما يفعّلها العميل، كل طلب يفتح صفحته من نفس الجوال ينضاف رصيده بعد الاستلام. والمكافأة يصرفها الكاشير برمز البطاقة.",
   },
   {
     icon: "star",
@@ -49,7 +54,7 @@ export const features: ReadonlyArray<{ icon: IconName; title: string; text: stri
   {
     icon: "chart",
     title: "تقارير لكل فرع",
-    text: "وقت التحضير، ووقت الانتظار، وساعات الذروة، والتقييمات.",
+    text: "المبيعات، والأكثر طلباً، ووقت التحضير، وساعات الذروة، والتقييمات، لأي فترة تختارها.",
   },
   {
     icon: "users",
@@ -67,7 +72,7 @@ export const screens = [
   {
     kind: "kitchen",
     title: "شاشة المطبخ",
-    text: "قائمة الطلبات اللي قيد التحضير. ضغطة على الطلب تعلّمه جاهز وتنادي العميل.",
+    text: "الطلبات بأصنافها وطاولتها ووقتها، والمتأخر يتلوّن. ضغطة على الطلب تعلّمه جاهز وتنادي العميل.",
   },
   {
     kind: "waiting",
@@ -90,7 +95,7 @@ export const apiPoints = [
 
 export const privacyPoints = [
   "ما نطلب رقم جوال العميل ولا بريده.",
-  "اسم العميل والملاحظة، إذا كتبها الكاشير على الطلب، تنمسح تلقائياً بعد 30 يوم.",
+  "اسم العميل والملاحظة ووصف السيارة تنمسح تلقائياً بعد 30 يوم.",
   "ملاحظات التقييم تنمسح بعد 90 يوم.",
   "بطاقة الأختام يحذفها العميل بنفسه متى ما يبي.",
   "بيانات محلك منفصلة عن بيانات المحلات الثانية.",
@@ -107,7 +112,7 @@ export const faqs = [
   },
   {
     q: "هل لازم أغيّر نظام الكاشير؟",
-    a: "لا. يشتغل جنب نظامك اللي عندك، وما يستقبل مدفوعات ولا يطبع فواتير.",
+    a: "لا. يشتغل جنب نظامك اللي عندك. ما يستقبل مدفوعات، وما يصدر فواتير ضريبية.",
   },
   {
     q: "وين تنحفظ بطاقة الأختام؟",
