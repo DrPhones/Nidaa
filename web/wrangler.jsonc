@@ -12,6 +12,10 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "app.demeure.vip", "custom_domain": true }],
+  // Run next to the database (Supabase, Frankfurt), not next to the visitor: a page makes several
+  // queries one after another, and each would cross the distance. Static files stay at the edge.
+  // Change this together with the database's region.
+  "placement": { "region": "aws:eu-central-1" },
   // Hyperdrive configs (ids are not secrets; the database passwords live in Hyperdrive).
   // Caching must stay disabled on both: answers depend on per-transaction settings (RLS).
   // localConnectionString is used only by local tooling (wrangler dev, and the platform proxy that
