@@ -1,0 +1,40 @@
+# Same checks as .github/workflows/ci.yml, for GitLab. Checks only: nothing here deploys.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+default:
+  image: node:22
+  interruptible: true
+  timeout: 15 minutes
+  cache:
+    key:
+      files:
+        - web/package-lock.json
+    paths:
+      - .npm/
+  before_script:
+    - cd web
+    - npm ci --cache "$CI_PROJECT_DIR/.npm" --prefer-offline
+
+checks:
+  stage: test
+  parallel:
+    matrix:
+      - TASK: [typecheck, lint, build]
+  script:
+    - npm run "$TASK"
+
+# Integration tests run on a real PostgreSQL because RLS is part of what they verify.
+tests:
+  stage: test
+  parallel: 3
+  services:
+    - postgres:16
+  variables:
+    # Throwaway database that lives only for this job.
+    POSTGRES_PASSWORD: postgres
+    TEST_ADMIN_DATABASE_URL: postgres://postgres:postgres@postgres:5432/postgres
+  script:
+    - npx vitest run --shard="$CI_NODE_INDEX/$CI_NODE_TOTAL"
